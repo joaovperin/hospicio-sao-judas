@@ -1,6 +1,13 @@
-fix(firefox): patch debug_renderer_info usa enums numericos (VENDOR/RENDERER)
+diag(firefox): loga renderer GPU real para detectar software rendering
 
-O patch anterior usava this.VENDOR/this.RENDERER que podiam vir undefined,
-causando "getParameter: pname: Invalid enum value 0". Troquei pelos enums
-numericos diretos do WebGL (VENDOR=0x1F00, RENDERER=0x1F01), com try/catch.
-O warning do debug_renderer_info deprecado some e nao ha mais o erro de enum.
+O teste do usuario (clear verde num canvas WebGL2 puro) mostrou que o
+Firefox NAO apresenta o framebuffer: o buffer tem cor (readPixels le) mas a
+tela fica preta ate num gl.clear simples. Isso e compositing/hardware
+acceleration do Firefox, nao o Babylon.
+
+Causa mais provava: Firefox sem aceleracao de hardware usando SwiftShader
+(software), que tem bug de presented. Adicionei ao log [begin] o renderer GPU
+real (gl.getParameter(RENDERER=0x1F01), via patch). Se vier "SwiftShader"/
+"software", o usuario precisa ativar a aceleracao de hardware no Firefox
+(opcoes -> Privacidade -> Use recomendada, ou about:config
+webgl.renderer / hardware.acceleromation).

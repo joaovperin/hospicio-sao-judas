@@ -591,11 +591,20 @@ export class Game {
     // diagnostico: ajuda a depurar tela preta (ex: Firefox) via console
     try {
       const c = this.canvas;
+      // renderer GPU real (via patch que le RENDERER/VENDOR): se vier
+      // "SwiftShader"/"software", o Firefox esta sem aceleracao de hardware e
+      // isso costuma causar tela preta (buffer com cor mas nao apresentado)
+      let gpu = '?';
+      try {
+        const gl = this.engine._gl;
+        if (gl) gpu = String(gl.getParameter(0x1F01)); // RENDERER
+      } catch { /* ignora */ }
       console.info('[begin] engine:', this.engine.constructor.name,
         '| canvas:', c.width + 'x' + c.height,
         '| cam:', this.camera.position.x.toFixed(1), this.camera.position.y.toFixed(1), this.camera.position.z.toFixed(1),
         '| luzes:', this.scene.lights.length,
-        '| meshes:', this.scene.meshes.length);
+        '| meshes:', this.scene.meshes.length,
+        '| gpu:', gpu);
     } catch { /* ignora */ }
     // teste decisivo de tela preta: le um pixel central DENTRO do frame de
     // render (onAfterRender), quando o conteudo recem-desenhado ainda esta no
