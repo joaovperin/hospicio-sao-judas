@@ -47,6 +47,7 @@ export function buildMaterials(scene: Scene): Mats {
     m.roughness = rough;
     m.metallic = metal;
     m.environmentIntensity = 0.25;
+    m.maxSimultaneousLights = 6;
     if (!albedo) m.albedoColor = new Color3(0.5, 0.5, 0.5);
     return m;
   };

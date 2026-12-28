@@ -209,10 +209,10 @@ export function hospitalBed(scene: Scene, mats: Mats, parent: TransformNode, str
 export function coldDrawer(scene: Scene, mats: Mats, parent: TransformNode, openAmount: number): void {
   const root = new TransformNode('drawer', scene);
   root.parent = parent;
-  // caixa da gaveta (desliza para +z)
+  // caixa da gaveta (desliza para -z, em direcao a sala)
   const drawer = new TransformNode('drawerSlide', scene);
   drawer.parent = root;
-  drawer.position.z = openAmount;
+  drawer.position.z = -openAmount;
   const body: Mesh[] = [
     at(box(0.86, 0.03, 1.7), 0, -0.2, 0),      // fundo
     at(box(0.03, 0.36, 1.7), -0.42, 0, 0),     // laterais
