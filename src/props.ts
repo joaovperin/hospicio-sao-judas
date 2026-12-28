@@ -49,7 +49,7 @@ export function wheelchair(scene: Scene, mats: Mats, parent: TransformNode): voi
     const hub = cyl(0.08, 0.06, 10);
     hub.rotation.x = Math.PI / 2;
     wheelParts.push(hub);
-    const w = merge(wheelParts, 'wheel', root, castShadow);
+    const w = merge(wheelParts, 'wheel', root);
     w.rotation.y = Math.PI / 2;
     w.position.set(side * 0.31, 0.32, 0);
   }
@@ -75,12 +75,12 @@ export function wheelchair(scene: Scene, mats: Mats, parent: TransformNode): voi
   frame.push(at(cyl(0.02, 0.5, 8), 0, 0.35, 0.3, 0, 0, Math.PI / 2)); // eixo
   frame.push(tube(0.02, [new Vector3(-0.26, 0.45, 0.38), new Vector3(0.26, 0.38, 0.42)], 0.012)); // apoio pes cruz
   frame.push(at(box(0.34, 0.02, 0.16), 0, 0.38, 0.42, -0.25)); // descansa pe
-  merge(frame, 'wcFrame', root, castShadow);
+  merge(frame, 'wcFrame', root);
 
   // assento e encosto de couro rasgado
   const cush: Mesh[] = [at(box(0.48, 0.05, 0.44), 0, 0.56, 0.05)];
   cush.push(at(box(0.46, 0.5, 0.05), 0, 0.85, -0.3, -0.08));
-  merge(cush, 'wcCushion', root, castShadow);
+  merge(cush, 'wcCushion', root);
   root.getChildMeshes().forEach(m => {
     if (m.name.startsWith('wcFrame') || m.name.startsWith('wheel')) (m as Mesh).material = mats.rust;
     else if (m.name.startsWith('wcCushion')) (m as Mesh).material = mats.leather;
@@ -103,7 +103,7 @@ export function gurney(scene: Scene, mats: Mats, parent: TransformNode, withShee
   // grades laterais rebaixadas
   frame.push(at(cyl(0.018, 1.6, 6), 0.38, 1.05, 0, Math.PI / 2, 0, 0));
   frame.push(at(cyl(0.018, 1.6, 6), -0.38, 1.05, 0, Math.PI / 2, 0, 0));
-  const fr = merge(frame, 'gurneyFrame', root, castShadow);
+  const fr = merge(frame, 'gurneyFrame', root);
   fr.material = mats.rust;
 
   const wheels: Mesh[] = [];
@@ -172,7 +172,7 @@ export function hospitalBed(scene: Scene, mats: Mats, parent: TransformNode, str
   frame.push(at(cyl(0.03, 0.92, 8), 0, 1.1, -1.0, 0, 0, Math.PI / 2));
   frame.push(at(cyl(0.03, 0.92, 8), 0, 0.95, 1.0, 0, 0, Math.PI / 2));
   for (let i = 0; i < 4; i++) frame.push(at(cyl(0.02, 0.55, 6), -0.36 + i * 0.24, 0.83, -1.0));
-  const fr = merge(frame, 'bedFrame', root, castShadow);
+  const fr = merge(frame, 'bedFrame', root);
   fr.material = mats.rust;
 
   const mattress = at(box(0.92, 0.14, 2.0), 0, 0.62, 0);
@@ -199,7 +199,7 @@ export function hospitalBed(scene: Scene, mats: Mats, parent: TransformNode, str
     }
     // uma tira solta pendurada
     strapParts.push(at(box(0.09, 0.02, 0.5), 0.4, 0.5, 0.8, 0.4, 0.3, 0));
-    const st = merge(strapParts, 'straps', root, castShadow);
+    const st = merge(strapParts, 'straps', root);
     st.material = mats.leather;
   }
   root.getChildMeshes().forEach(m => { m.receiveShadows = true; });
@@ -226,7 +226,7 @@ export function coldDrawer(scene: Scene, mats: Mats, parent: TransformNode, open
     at(box(0.9, 0.42, 0.04), 0, 0, 0.87),
     at(cyl(0.025, 0.3, 8), 0, 0.05, 0.92, 0, 0, Math.PI / 2),
   ];
-  const f = merge(front, 'drawerFront', drawer, castShadow);
+  const f = merge(front, 'drawerFront', drawer);
   f.material = mats.rust;
   // saco corporal dentro (sugestao, sem gore: forma sob cover escuro fosco)
   const sack = MeshBuilder.CreateSphere('sack', { diameter: 1, segments: 8 }, scene);
@@ -263,7 +263,7 @@ export function autopsyTable(scene: Scene, mats: Mats, parent: TransformNode): v
   head.position.set(0, 1.0, 0.85);
   const legs = at(box(0.34, 0.14, 0.7), 0, 0.99, -0.95, 0.06);
   bodyParts.push(torso, head, legs);
-  const body = merge(bodyParts, 'bodySheet', root, castShadow);
+  const body = merge(bodyParts, 'bodySheet', root);
   body.material = mats.sheet;
   root.getChildMeshes().forEach(m => { m.receiveShadows = true; });
 }
@@ -277,7 +277,7 @@ export function ivStand(scene: Scene, mats: Mats, parent: TransformNode, tipped 
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     pole.push(at(cyl(0.02, 0.3, 6), sx * 0.14, 0.05, sz * 0.14, 0.9, Math.atan2(sz, sx), 0)); // base 5 pontas
   }
-  const p = merge(pole, 'ivPole', root, castShadow);
+  const p = merge(pole, 'ivPole', root);
   p.material = mats.steel;
   const bag = MeshBuilder.CreateSphere('bag', { diameter: 1, segments: 8 }, scene);
   bag.scaling.set(0.14, 0.22, 0.06);
@@ -301,7 +301,7 @@ export function chair(scene: Scene, mats: Mats, parent: TransformNode): void {
     at(box(0.42, 0.04, 0.42), 0, 0.45, 0),
     at(box(0.42, 0.45, 0.04), 0, 0.72, -0.19),
   ];
-  const w = merge(wood, 'chairWood', root, castShadow);
+  const w = merge(wood, 'chairWood', root);
   w.material = mats.wood;
   const legs: Mesh[] = [];
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
