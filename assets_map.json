@@ -1,0 +1,198 @@
+{
+  "_gerado_por": "tools/assets_map.py",
+  "_regra": "so arquivos listados aqui entram no build; hash valida consistencia",
+  "assets": {
+    "assets/textures/tile.jpg": {
+      "id": "tex_tile",
+      "tipo": "texture",
+      "bytes": 192297,
+      "sha256": "56d996f951075931cc5ee102d56b2232e367cb068080015c575db8c8b5b1438b"
+    },
+    "assets/textures/wall_peeling.jpg": {
+      "id": "tex_wall_peeling",
+      "tipo": "texture",
+      "bytes": 178499,
+      "sha256": "c535748816ce6ccc4ff06cf048dbc44d7c35a1293bf42e652951b79866e84fb1"
+    },
+    "assets/textures/concrete.jpg": {
+      "id": "tex_concrete",
+      "tipo": "texture",
+      "bytes": 194269,
+      "sha256": "ecfbb59796c709ed9422da5a2d9e035fea2203acaf46ce954b4a6e26ce930298"
+    },
+    "assets/textures/linoleum.jpg": {
+      "id": "tex_lino",
+      "tipo": "texture",
+      "bytes": 224212,
+      "sha256": "bc6828a2237fc2b6be7dee0710049e83480ce1d11d0ccf0c3afbb1c680f7eb0f"
+    },
+    "assets/textures/rust.jpg": {
+      "id": "tex_rust",
+      "tipo": "texture",
+      "bytes": 273820,
+      "sha256": "f23980e108c1419633f7be53a62e4902f7b5c38d1d1f09ec50d64d0c06fb0aba"
+    },
+    "assets/textures/damp_stains.jpg": {
+      "id": "tex_damp",
+      "tipo": "texture",
+      "bytes": 152273,
+      "sha256": "3e2a46ff6e028f3709d90f696e041e44212b74dfd7e9c42d9fd5fb4b751b715c"
+    },
+    "assets/textures/ceiling_tiles.jpg": {
+      "id": "tex_ceiling",
+      "tipo": "texture",
+      "bytes": 213669,
+      "sha256": "c54e44f22f7912dba5110751cadb456bbe26f81aa7206b48cba78236241dd1c7"
+    },
+    "assets/models/wheelchair.glb": {
+      "id": "mdl_wheelchair",
+      "tipo": "model",
+      "bytes": 13516328,
+      "sha256": "291d71c718716e908738759fb4c0b5aadabfb312463db9a7b69e46ef6d6c3c1b"
+    },
+    "assets/models/gurney.glb": {
+      "id": "mdl_gurney",
+      "tipo": "model",
+      "bytes": 11724216,
+      "sha256": "ac97356c9f0a66473b055a5e9ab9070398342a414264850848e9ba5023f72634"
+    },
+    "assets/models/hospital_bed.glb": {
+      "id": "mdl_bed",
+      "tipo": "model",
+      "bytes": 12836932,
+      "sha256": "8d92059d01ca6492db1b4212dd0f5c97eff4d11c3a58992b32cd7bba2f79c32d"
+    },
+    "assets/models/autopsy_table.glb": {
+      "id": "mdl_autopsy",
+      "tipo": "model",
+      "bytes": 9375816,
+      "sha256": "eac2b315ac8763de2b143e8d2d6e4e97028cc9883d2b49acfe3122d6a460e56d"
+    },
+    "assets/models/iv_stand.glb": {
+      "id": "mdl_ivstand",
+      "tipo": "model",
+      "bytes": 9274824,
+      "sha256": "138a19efad8025bb7b6bd01be04fd370f37664aabfa1c874b254537d604a51dc"
+    },
+    "assets/models/medicine_cabinet.glb": {
+      "id": "mdl_cabinet",
+      "tipo": "model",
+      "bytes": 8325416,
+      "sha256": "a70f9c5c066858f0d8107042b0fd7b5c95e37f4103097387b19e947f08ba0d9c"
+    },
+    "assets/models/medical_cart.glb": {
+      "id": "mdl_cart",
+      "tipo": "model",
+      "bytes": 13473648,
+      "sha256": "f09843999c590024fb0460d6e523585b8434c7c579fa1d975e0e0ab8860b4d44"
+    },
+    "assets/models/old_chair.glb": {
+      "id": "mdl_chair",
+      "tipo": "model",
+      "bytes": 11289564,
+      "sha256": "7175c14c4ca2a5c56aa2f1cf0118f74145f0e20e8a0a44dbfd30293592606764"
+    },
+    "assets/models/cold_drawer.glb": {
+      "id": "mdl_drawer",
+      "tipo": "model",
+      "bytes": 10268464,
+      "sha256": "9a5db6a08e496300f81c4119dc19eaab2197981988bbc227402d867ebba2ccca"
+    },
+    "assets/models/covered_body.glb": {
+      "id": "mdl_body",
+      "tipo": "model",
+      "bytes": 6079396,
+      "sha256": "386af687a8c590d770771bb502911697fded3b2731077507ff7cfaf56176d39f"
+    },
+    "assets/images/poster_hygiene.jpg": {
+      "id": "img_poster1",
+      "tipo": "image",
+      "bytes": 1511290,
+      "sha256": "36278e5e8cf5e6190e8c6793ffdf7b15860b9ff63ff1aaaf2fdbd3974c330ce0"
+    },
+    "assets/images/poster_notice.jpg": {
+      "id": "img_poster2",
+      "tipo": "image",
+      "bytes": 1322109,
+      "sha256": "7e87f76125366e694e29777caf649fd10c17c081ab4a0c80b7a525128aa9b4eb"
+    },
+    "assets/images/poster_anatomy.jpg": {
+      "id": "img_poster3",
+      "tipo": "image",
+      "bytes": 1466809,
+      "sha256": "b3a07d15e365f81a3cd3ad4c957e3789be21a70f111322325320b68987ec1ed3"
+    },
+    "assets/images/poster_saint.jpg": {
+      "id": "img_poster4",
+      "tipo": "image",
+      "bytes": 1345601,
+      "sha256": "dabb45d5fc617b99417fe3874c7ab11f7682401193c2def8e4fc6191cb004c23"
+    },
+    "assets/images/poster_warning.jpg": {
+      "id": "img_poster5",
+      "tipo": "image",
+      "bytes": 1480763,
+      "sha256": "bde9eb54391edd277602014c84c305cdf8ec2fcf6f35d4f3310a3a42f2ba389f"
+    },
+    "assets/images/title_art.jpg": {
+      "id": "img_title",
+      "tipo": "image",
+      "bytes": 1107976,
+      "sha256": "2c31912298e680a43b3a510d32f497b2a05c62f571669374ef0a55624cde79bc"
+    },
+    "assets/images/patient_chart.jpg": {
+      "id": "img_chart",
+      "tipo": "image",
+      "bytes": 1253100,
+      "sha256": "c1982d71be3d99f3bf04b01694d42b74ee0e8a058a556dd18fc97e7688288b4e"
+    },
+    "assets/audio/door_creak.mp3": {
+      "id": "aud_door",
+      "tipo": "audio",
+      "bytes": 196742,
+      "sha256": "ae595a866eba6e88554cf2014501103cdd085166489721b20905dc23bf1fa530"
+    },
+    "assets/audio/drip.mp3": {
+      "id": "aud_drip",
+      "tipo": "audio",
+      "bytes": 158170,
+      "sha256": "97db8b4c3bad4542e5753696a2ac8f3c70ac70802c89664b6717aa23ac4445b2"
+    },
+    "assets/audio/fluorescent_hum.mp3": {
+      "id": "aud_hum",
+      "tipo": "audio",
+      "bytes": 174222,
+      "sha256": "335d9724097cef2cbc49b4a47a419345df283b5f46a600fe8e4dcc462bb908f0"
+    },
+    "assets/audio/footsteps.mp3": {
+      "id": "aud_steps",
+      "tipo": "audio",
+      "bytes": 178621,
+      "sha256": "bd01601953c96aba4ff0af4875ecb6069a00df66d11c4b9ef1176ec146844739"
+    },
+    "assets/audio/breath.mp3": {
+      "id": "aud_breath",
+      "tipo": "audio",
+      "bytes": 242224,
+      "sha256": "dd19ed25829f468182152365f278c33a2833ad0ecd51bd2790d2e6019666b0d2"
+    },
+    "assets/audio/wind_corridor.mp3": {
+      "id": "aud_wind",
+      "tipo": "audio",
+      "bytes": 220516,
+      "sha256": "e8e00219ce906c186d198e4149d13235c107c6017f511ca3566c1d6a145d1992"
+    },
+    "assets/audio/metal_bang.mp3": {
+      "id": "aud_metal",
+      "tipo": "audio",
+      "bytes": 189342,
+      "sha256": "e8de8d674725cbdccda3664ddf221cd9ba54d3ed9b87170356e9c261d26818d4"
+    },
+    "assets/audio/theme_loop.mp3": {
+      "id": "aud_music",
+      "tipo": "audio",
+      "bytes": 1737639,
+      "sha256": "5b4c20dc6a3f5eb6dc5e4b9f0f58d7781421d30fdcc0c473f522f5da16743896"
+    }
+  }
+}

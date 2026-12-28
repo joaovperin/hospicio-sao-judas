@@ -1,0 +1,91 @@
+// ---------------------------------------------------------------------------
+// Electron main: sobe um servidor estatico embutido (dist/ + assets/) e
+// abre o jogo em um BrowserWindow. Sem servidor externo, sem file://.
+// ---------------------------------------------------------------------------
+const { app, BrowserWindow } = require('electron');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+// Raiz do app: em dev (__dirname = electron/), sobe um nivel; em producao
+// (asar), __dirname ja e a raiz dentro do asar. Detectamos pela presenca.
+const ROOT = fs.existsSync(path.join(__dirname, 'dist')) ? __dirname : path.join(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const ASSETS = path.join(ROOT, 'assets');
+
+const MIME = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+  '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json',
+  '.wasm': 'application/wasm', '.ico': 'image/x-icon', '.svg': 'image/svg+xml',
+  '.map': 'application/json', '.basis': 'application/octet-stream',
+  '.ktx2': 'image/ktx2', '.dds': 'image/vnd.ms-dds', '.env': 'application/octet-stream',
+};
+
+function serve(res, filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': fs.statSync(filePath).size,
+    'Cache-Control': 'no-cache',
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+function startServer(port) {
+  const server = http.createServer((req, res) => {
+    let urlPath = decodeURIComponent(req.url.split('?')[0]);
+    if (urlPath === '/') urlPath = '/index.html';
+
+    // tenta dist/ primeiro (app), depois assets/ (recursos do jogo)
+    const candidates = [
+      path.join(DIST, urlPath),
+      path.join(ASSETS, urlPath.replace(/^\/+/, '')),
+      path.join(ROOT, urlPath.replace(/^\/+/, '')),
+    ];
+    for (const c of candidates) {
+      // protege contra path traversal
+      const norm = path.normalize(c);
+      if (!norm.startsWith(DIST) && !norm.startsWith(ASSETS) && !norm.startsWith(ROOT)) continue;
+      if (fs.existsSync(norm) && fs.statSync(norm).isFile()) {
+        serve(res, norm);
+        return;
+      }
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('404');
+  });
+  server.listen(port, '127.0.0.1');
+  return server;
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 720,
+    title: 'Hospício São Judas — 1974',
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  win.loadURL('http://127.0.0.1:8765/');
+  win.webContents.on('before-input-event', (_e, input) => {
+    // F11 alterna tela cheia; F5 recarrega
+    if (input.key === 'F11') win.setFullScreen(!win.isFullScreen());
+  });
+}
+
+app.whenReady().then(() => {
+  startServer(8765);
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

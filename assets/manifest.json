@@ -115,7 +115,7 @@
     {
       "id": "mdl_body",
       "tipo": "model",
-      "arquivo": "covered_body.glb",
+      "arquivo": "assets/models/covered_body.glb",
       "status": "ok",
       "tamanho": 6079396
     },
@@ -171,49 +171,49 @@
     {
       "id": "aud_door",
       "tipo": "audio",
-      "arquivo": "door_creak.mp3",
+      "arquivo": "assets/audio/door_creak.mp3",
       "status": "ok"
     },
     {
       "id": "aud_drip",
       "tipo": "audio",
-      "arquivo": "drip.mp3",
+      "arquivo": "assets/audio/drip.mp3",
       "status": "ok"
     },
     {
       "id": "aud_hum",
       "tipo": "audio",
-      "arquivo": "fluorescent_hum.mp3",
+      "arquivo": "assets/audio/fluorescent_hum.mp3",
       "status": "ok"
     },
     {
       "id": "aud_steps",
       "tipo": "audio",
-      "arquivo": "footsteps.mp3",
+      "arquivo": "assets/audio/footsteps.mp3",
       "status": "ok"
     },
     {
       "id": "aud_breath",
       "tipo": "audio",
-      "arquivo": "breath.mp3",
+      "arquivo": "assets/audio/breath.mp3",
       "status": "ok"
     },
     {
       "id": "aud_wind",
       "tipo": "audio",
-      "arquivo": "wind_corridor.mp3",
+      "arquivo": "assets/audio/wind_corridor.mp3",
       "status": "ok"
     },
     {
       "id": "aud_metal",
       "tipo": "audio",
-      "arquivo": "metal_bang.mp3",
+      "arquivo": "assets/audio/metal_bang.mp3",
       "status": "ok"
     },
     {
       "id": "aud_music",
       "tipo": "audio",
-      "arquivo": "theme_loop.mp3",
+      "arquivo": "assets/audio/theme_loop.mp3",
       "status": "ok"
     }
   ]

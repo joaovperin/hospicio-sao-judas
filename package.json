@@ -1,13 +1,51 @@
 {
   "name": "hospicio-horror",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.3",
   "type": "module",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "electron": "electron .",
+    "release": "python tools/build.py",
+    "release:zip": "python tools/build.py --zip"
+  },
+  "build": {
+    "appId": "com.hospicio.saojudas",
+    "productName": "Hospicio Sao Judas",
+    "directories": {
+      "output": "release",
+      "buildResources": "electron"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "release/stage/dist",
+        "to": "dist"
+      },
+      {
+        "from": "release/stage/assets",
+        "to": "assets"
+      }
+    ],
+    "extraResources": [],
+    "asar": true,
+    "win": {
+      "target": [
+        "portable",
+        "dir"
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
+    }
   },
   "dependencies": {
     "@babylonjs/core": "^7.54.3",
@@ -15,6 +53,8 @@
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "happy-dom": "^21.0.4",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
