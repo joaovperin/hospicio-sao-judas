@@ -454,7 +454,8 @@ export class Game {
     // maximo de uniforms do fragment shader limita quantas cabem.
     const fl = new SpotLight('flashlight', new Vector3(0.12, -0.12, 0), new Vector3(0, 0, 1), Math.PI / 3.4, 12, scene);
     fl.falloffType = Light.FALLOFF_STANDARD; // sem queda fisica; intensidade classica funciona
-    fl.intensity = 30;
+    // comeca DESLIGADA: o jogador liga com F (o HUD destaca o comando)
+    fl.intensity = 0;
     fl.diffuse = new Color3(1, 0.96, 0.88);
     fl.range = 26;
     fl.parent = cam;
@@ -491,7 +492,7 @@ export class Game {
     for (const m of this.world.casters) flShadow.addShadowCaster(m, false);
     this.flashShadow = flShadow;
     this.flashlight = fl;
-    this.flashlightOn = true;
+    this.flashlightOn = false;
 
     // --- pipeline de pos-processamento ----------------------------------------------
     // Tone mapping ACES e sempre ligado (configuracao da cena, independe do
@@ -608,6 +609,9 @@ export class Game {
   private begin(): void {
     this.audio.start();
     this.hudEl.style.display = 'block';
+    // lanterna comeca desligada: destaca o F ate o jogador ligar
+    const fHint = document.getElementById('fHint');
+    if (fHint) fHint.classList.toggle('on', !this.flashlightOn);
     if (!this.started) {
       this.started = true;
       this.scene.onBeforeRenderObservable.add(() => this.update());
@@ -732,6 +736,9 @@ export class Game {
   private toggleFlashlight(): void {
     this.flashlightOn = !this.flashlightOn;
     this.flashlight.intensity = this.flashlightOn ? 30 : 0;
+    // destaca o comando F no HUD enquanto a lanterna esta desligada
+    const fHint = document.getElementById('fHint');
+    if (fHint) fHint.classList.toggle('on', !this.flashlightOn);
   }
 
   /** Tone mapping/expose/contrast da cena — independe do pipeline, sempre ligado. */
