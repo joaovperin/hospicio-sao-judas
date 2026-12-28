@@ -7,7 +7,7 @@ resolução controlada). Esta skill usa o mesmo pipeline da skill
 
 ## Pipeline recomendado
 
-1. Gerar com Krea usando `etc/skills/workflows/image_krea2_turbo_t2i.json`, 1:1, 1 MP.
+1. Gerar com Krea usando `etc/workflows/image_krea2_turbo_t2i.json`, 1:1, 1 MP.
 2. Baixar/copiar o PNG da pasta de saída.
 3. Pre-processar com Pillow quando disponivel; sem Pillow, preservar PNG e registrar a extensao `.png` no manifest.
    - redimensionar mantendo proporcao;
@@ -37,10 +37,10 @@ Exemplos do hospício:
 
 Evite: "photo", "realistic lighting", objetos — tudo que quebre o tile.
 
-## Code (resumo do que está em `etc/skills/tools/generate_assets.py`)
+## Code (resumo do que está em `etc/tools/generate_assets.py`)
 
 ```python
-wf = json.load(open("etc/skills/workflows/image_krea2_turbo_t2i.json", encoding="utf-8"))
+wf = json.load(open("etc/workflows/image_krea2_turbo_t2i.json", encoding="utf-8"))
 wf["30:19"]["inputs"]["value"] = PROMPT        # SEMPRE via inputs!
 wf["30:3"]["inputs"]["seed"] = random_seed     # troque sempre
 wf["49"]["inputs"]["aspect_ratio"] = "1:1 (Square)"

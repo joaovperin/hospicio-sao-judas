@@ -66,6 +66,5 @@ RESUMO FINAL
   4) chave "3d" no history do Save3DAdvanced.
 - Como abrir o jogo: npm run dev na pasta hospicio-horror e abrir a URL
   que o Vite imprimir (clique no menu inicia audio/pointer lock).
-- Tools de geracao: hospicio-horror/tools/ (original) e
-  hospicio-horror/etc/skills/tools/ (copias para as skills).
-- Skills: hospicio-horror/etc/skills/*.md
+- Tools de geração: `etc/tools/`; workflows usados: `etc/workflows/`.
+- Skills do projeto: `.agents/skills/` (ComfyUI, GLB e build/release).

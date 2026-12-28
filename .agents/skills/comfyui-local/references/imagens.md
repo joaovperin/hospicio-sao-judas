@@ -13,7 +13,7 @@ ComfyUI local, via API HTTP, sem MCP e sem instalar pacotes.
 | Item | Valor |
 |---|---|
 | Base da API | `COMFYUI_BASE_URL` ou `http://127.0.0.1:8188` |
-| Workflow base (formato API) | `etc/skills/workflows/image_krea2_turbo_t2i.json` |
+| Workflow base (formato API) | `etc/workflows/image_krea2_turbo_t2i.json` |
 | Pasta de SAÍDA do ComfyUI | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\` (subpasta do `filename_prefix`) |
 | Pasta de ENTRADA (para LoadImage) | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\input\` — **é esta que o servidor lê** (confirmado por teste: arquivo só em `Comfy-Desktop\input\` gera "Invalid image file") |
 

@@ -28,8 +28,8 @@ Distribuição via **Electron** (exe portable Windows).
 - Colisão "bater e parar" melhorada mas não confirmada 100% pelo usuário.
 - Limpeza: `tools/diag_*.py`, `tools/debug_*.py`, `tools/fix_manifest_paths.py`,
   `tools/copy_body_img.py`, `tools/wait_body.py` são descartáveis (debug).
-- `etc/skills/tools/` tem cópias das tools de `tools/` (mantê-las sincronizadas
-  se mudar algo relevante).
+- Ferramentas ComfyUI e de assets ficam em `etc/tools/`; workflows usados ficam
+  em `etc/workflows/`. As skills do projeto ficam em `.agents/skills/`.
 
 ## Estrutura de arquivos
 
@@ -57,8 +57,10 @@ electron/main.cjs  servidor embutido 127.0.0.1:8765; resolveRoot() tenta
 tools/           build.py (release), assets_map.py (mapa+hash), comfy_client.py,
                  generate_assets.py, teste_ponta_a_ponta.py, run_lote.py,
                  inspect_glb.py + vários diag/debug descartáveis
-etc/skills/      comfyui_api.md, comfyui_imagens.md, comfyui_texturas.md,
-                 comfyui_modelos3d.md, build_release.md + tools/ (cópias)
+etc/tools/       cliente e utilitários locais do ComfyUI, otimização GLB e ZIP
+                 HTML5 do itch.io
+etc/workflows/   workflows ComfyUI versionados usados pelo pipeline
+.agents/skills/  comfyui-local, glb-asset-pipeline e game-release
 assets/          manifest.json (32 assets), textures/, images/, models/, audio/
                  _bkp/ = backups ANTIGOS (~350MB) NUNCA entrar em build/git
 assets_map.json  33 entradas (32 assets + manifest.json) com sha256 — fonte da
@@ -129,7 +131,7 @@ python tools/check_running.py    # confere servidor 8765 (index/manifest/GLB 200
 - Bump de versão patch no package.json a cada alteração (build.py faz automático).
 - Só assets do `assets_map.json` entram no release; `_bkp`/`backup_v1`/`logs`
   nunca (estão no .gitignore).
-- Skills em `etc/skills/*.md` documentam o pipeline ComfyUI e o build/release.
+- Skills em `.agents/skills/` documentam o pipeline ComfyUI, GLB e build/release.
 
 ## Regras de áudio (AUDIO.md)
 

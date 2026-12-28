@@ -12,8 +12,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "assets:optimize": "python etc/skills/tools/optimize_glb.py",
-    "build:itch": "python etc/skills/tools/build_itch.py",
+    "assets:optimize": "python etc/tools/optimize_glb.py",
+    "build:itch": "python etc/tools/build_itch.py",
     "preview": "vite preview",
     "test": "vitest run",
     "electron": "electron .",

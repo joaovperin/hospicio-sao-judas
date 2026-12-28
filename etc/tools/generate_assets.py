@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import comfy_client as c  # noqa: E402
 from teste_ponta_a_ponta import run_krea, run_trellis, run_audio, plog  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # hospicio-horror/
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repository root
 ASSETS = os.path.join(ROOT, "assets")
 DIRS = {
     "texture": os.path.join(ASSETS, "textures"),

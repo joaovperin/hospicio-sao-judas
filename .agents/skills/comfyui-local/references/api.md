@@ -14,7 +14,7 @@ criar um lote retomável. As skills específicas estão em:
 |---|---|
 | Base | `COMFYUI_BASE_URL` or `http://127.0.0.1:8188` |
 | Health check | `GET /system_stats` |
-| Workflows (formato API) | `etc/skills/workflows/`; override: `COMFYUI_WORKFLOW_DIR` |
+| Workflows (formato API) | `etc/workflows/`; override: `COMFYUI_WORKFLOW_DIR` |
 | Entrada (LoadImage) | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\input\`; override: `COMFYUI_INPUT_DIR` |
 | Saída | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\`; override: `COMFYUI_OUTPUT_DIR` |
 
@@ -59,7 +59,7 @@ resultado antigo volta em segundos. Mitigação: trocar `seed` (Krea: nó
 ## Jobs longos sem bloquear o terminal
 
 - O Trellis pode levar ate 40 minutos; o cliente consulta `/history` a cada 5 segundos e nao cancela ao atingir timeout.
-- Para iniciar o lote em segundo plano, rode `python etc/skills/tools/run_lote.py --only models`. O launcher retorna com o PID; acompanhe `logs/lote.log`.
+- Para iniciar o lote em segundo plano, rode `python etc/tools/run_lote.py --only models`. O launcher retorna com o PID; acompanhe `logs/lote.log`.
 - Se o timeout ocorrer, confira ComfyUI e history antes de tentar de novo. Nao envie um job duplicado enquanto o primeiro ainda estiver rodando.
 
 ## Lote retomável (padrão usado em `tools/generate_assets.py`)
@@ -76,25 +76,25 @@ resultado antigo volta em segundos. Mitigação: trocar `seed` (Krea: nó
 2. SHA-256 idêntico indica arquivo idêntico; confira também o preview, pois
    objetos ou imagens podem coincidir por acaso.
 3. Imagem: olhe se bate com o prompt. GLB: triângulos e bounding box
-   plausíveis (`etc/skills/tools/inspect_glb.py <arquivo.glb>`). Áudio:
+   plausíveis (`etc/tools/inspect_glb.py <arquivo.glb>`). Áudio:
    duração e conteúdo.
 
 ## Passos de bootstrap (pipeline já pronto NESTA pasta de skills)
 
-- `etc/skills/tools/comfy_client.py` — ping, upload de imagem, enfileirar,
+- `etc/tools/comfy_client.py` — ping, upload de imagem, enfileirar,
   esperar com timeout/log, baixar saída, `/free`.
-- `etc/skills/tools/teste_ponta_a_ponta.py` — prova de pipeline (1 de cada tipo).
-- `etc/skills/tools/generate_assets.py` + `assets_plan.json` (na raiz do
+- `etc/tools/teste_ponta_a_ponta.py` — prova de pipeline (1 de cada tipo).
+- `etc/tools/generate_assets.py` + `assets_plan.json` (na raiz do
   projeto) — lote completo.
-- `etc/skills/tools/run_lote.py` — inicia um processo desanexado e registra o PID.
-- `etc/skills/tools/inspect_glb.py <arquivo.glb>` — valida GLB (triângulos,
+- `etc/tools/run_lote.py` — inicia um processo desanexado e registra o PID.
+- `etc/tools/inspect_glb.py <arquivo.glb>` — valida GLB (triângulos,
   bounding box, texturas).
 
 As tools calculam a raiz do projeto (`hospicio-horror/`) a partir da própria
 posição e funcionam de qualquer cwd. Uso típico, a partir da raiz do jogo:
 
 ```
-python etc\skills\tools\teste_ponta_a_ponta.py
-python etc\skills\tools\run_lote.py                 # lote inteiro
-python etc\skills\tools\run_lote.py --only models   # so modelos
+python etc\tools\teste_ponta_a_ponta.py
+python etc\tools\run_lote.py                 # lote inteiro
+python etc\tools\run_lote.py --only models   # so modelos
 ```

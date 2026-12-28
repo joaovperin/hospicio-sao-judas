@@ -2,8 +2,8 @@
 """Start the resumable ComfyUI asset batch in a detached process.
 
 Usage from the repository root:
-  python etc/skills/tools/run_lote.py
-  python etc/skills/tools/run_lote.py --only models
+  python etc/tools/run_lote.py
+  python etc/tools/run_lote.py --only models
 
 Progress and errors are appended by generate_assets.py to logs/lote.log and
 logs/erros.txt. This launcher returns after the child starts.
@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 LOGS = ROOT / "logs"
 
 
