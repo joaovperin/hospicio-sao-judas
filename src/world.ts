@@ -1,6 +1,6 @@
 import {
   Scene, Mesh, MeshBuilder, TransformNode, Vector3, StandardMaterial, Color3,
-  PointLight, PBRMaterial,
+  PointLight, PBRMaterial, Light,
 } from '@babylonjs/core';
 import { buildMaterials, Mats } from './materials';
 import { wheelchair, gurney, hospitalBed, coldDrawer, autopsyTable, ivStand, chair, papers, fluorescentFixture, emergencyLight } from './props';
@@ -139,6 +139,7 @@ export function buildWorld(scene: Scene): WorldResult {
     fluorescentTubes.push(tube);
     if (i % 2 === 0 || i === fixtureZ.length - 1) {
       const l = new PointLight('fixL' + i, new Vector3(0, WALL_H - 0.3, z), scene);
+      l.falloffType = Light.FALLOFF_STANDARD;
       l.diffuse = new Color3(0.75, 0.85, 0.7);
       l.intensity = 6;
       l.range = 9;
@@ -153,6 +154,7 @@ export function buildWorld(scene: Scene): WorldResult {
   const bulbN = emergencyLight(scene, mats, emN);
   emergencyBulbs.push(bulbN);
   const emNL = new PointLight('emNL', new Vector3(-2.2, 2.4, 14.4), scene);
+  emNL.falloffType = Light.FALLOFF_STANDARD;
   emNL.diffuse = new Color3(1, 0.08, 0.06);
   emNL.range = 8;
   emergencyLights.push(emNL);
@@ -163,6 +165,7 @@ export function buildWorld(scene: Scene): WorldResult {
   const bulbE = emergencyLight(scene, mats, emE);
   emergencyBulbs.push(bulbE);
   const emEL = new PointLight('emEL', new Vector3(1.0, 2.4, 41), scene);
+  emEL.falloffType = Light.FALLOFF_STANDARD;
   emEL.diffuse = new Color3(1, 0.08, 0.06);
   emEL.range = 9;
   emergencyLights.push(emEL);
@@ -290,6 +293,7 @@ function buildMorgue(
   const { tube } = fluorescentFixture(scene, mats, fix, 1.4);
   ctx.fluorescentTubes.push(tube);
   const l = new PointLight('morgueL', new Vector3(-7, WALL_H - 0.3, 13), scene);
+  l.falloffType = Light.FALLOFF_STANDARD;
   l.diffuse = new Color3(0.7, 0.8, 0.66);
   l.intensity = 7;
   l.range = 14;
@@ -366,6 +370,7 @@ function buildWard(
   const { tube } = fluorescentFixture(scene, mats, fix, 1.4);
   ctx.fluorescentTubes.push(tube);
   const l = new PointLight('wardL', new Vector3(6.6, WALL_H - 0.3, 32), scene);
+  l.falloffType = Light.FALLOFF_STANDARD;
   l.diffuse = new Color3(0.72, 0.8, 0.68);
   l.intensity = 6;
   l.range = 13;

@@ -1,7 +1,7 @@
 import {
   Scene, Color3, Color4, Vector3, UniversalCamera, WebGPUEngine, Engine,
   DefaultRenderingPipeline, ParticleSystem, Texture, SpotLight, HemisphericLight,
-  ShadowGenerator,
+  ShadowGenerator, Light,
 } from '@babylonjs/core';
 import { buildWorld, WorldResult } from './world';
 import { HorrorAudio } from './audio';
@@ -69,6 +69,8 @@ export class Game {
       if (this.scene.activeCamera) this.scene.render();
     });
     window.addEventListener('resize', () => this.engine.resize());
+    // diagnostico temporario (remover apos confirmacao)
+    (window as unknown as Record<string, unknown>).__game = this;
   }
 
   private buildScene(): void {
@@ -102,6 +104,7 @@ export class Game {
 
     // --- lanterna com sombra -----------------------------------------------------
     const fl = new SpotLight('flashlight', new Vector3(0.12, -0.12, 0), new Vector3(0, 0, 1), Math.PI / 3.4, 12, scene);
+    fl.falloffType = Light.FALLOFF_STANDARD; // sem queda fisica; intensidade classica funciona
     fl.intensity = 30;
     fl.diffuse = new Color3(1, 0.96, 0.88);
     fl.range = 26;
