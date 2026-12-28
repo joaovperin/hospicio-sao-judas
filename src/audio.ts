@@ -33,6 +33,9 @@ export class HorrorAudio {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.volume;
       this.master.connect(this.ctx.destination);
+    } else {
+      // ctx do preload pode estar suspenso (autoplay); o clique resolve
+      void this.ctx.resume();
     }
     const ctx = this.ctx;
 
