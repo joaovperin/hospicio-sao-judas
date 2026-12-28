@@ -1,15 +1,16 @@
-fix(colisao+fps+firefox+ui): colisores GLB deslocados, FPS livre real,
-pipeline LDR no WebGL2, versao no menu, favicon
+fix(fps+firefox): loop livre real (setTimeout), diagnostico de tela preta,
+toggle de pipeline (tecla P)
 
-- colisao (assets.ts): colisor GLB era parentado ao node DEPOIS de setar
-  posicao -> Babylon reinterpreta a posicao mundial e o colisor ficava
-  deslocado do modelo (nao colidia). Agora parenta primeiro, depois seta a
-  posicao local. Macas/camas/cadeiras/soro/cadeira de rodas colidem certo.
-- FPS (game.ts): setTargetFrameRate nao existe (erro no console). Uso
-  updateTargetFrameRate(60) para o modo 60 e um loop custom via rAF sem
-  throttle para o modo LIVRE (FPS oscila de verdade, nao trava em 60).
-- Firefox (game.ts): pipeline HDR so em WebGPU; em WebGL2 uso LDR (o
-  framebuffer HDR e instavel no Firefox e renderizava tela preta).
-- menu: campo de versao no canto (vX.Y.Z), injetado via __APP_VERSION__
-  (define no vite.config.ts)
-- favicon.ico gerado (luz de emergencia) e linkado no index.html
+- FPS livre (game.ts): requestAnimationFrame tambem trava no vsync do
+  monitor (por isso capava em 60). Troquei o loop "livre" para setTimeout(0),
+  que nao espera o refresh -> o FPS oscila de verdade. Removi toda referencia
+  a setTargetFrameRate/updateTargetFrameRate (NAO existem neste build do
+  Babylon, causavam erro no console).
+- precompileShaders (game.ts): try/finally garante que a camera VOLTA ao
+  spawn mesmo se o timeout estourar no meio (senao o jogador comeca em outro
+  lugar e ve tela preta).
+- diagnostico Firefox (game.ts): log [begin] com engine/canvas/camera/luzes/
+  meshes apos o clique, para identificar tela preta via console.
+- tecla P: alterna o pipeline de pos-processamento. Se desligar resolver a
+  tela preta no Firefox (WebGL2), o pipeline e a causa; o jogador pode ligar
+  de volta quando quiser.

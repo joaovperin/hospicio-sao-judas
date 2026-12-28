@@ -191,30 +191,35 @@ export class Game {
     }
     // 2) renderiza alguns frames com a camera em pontos do mapa para garantir
     //    que luzes/pipelines/sombras sejam compilados nas configuracoes que
-    //    vao aparecer durante o jogo
+    //    vao aparecer durante o jogo. try/finally garante que a camera VOLTA
+    //    ao spawn mesmo se algo estourar (timeout, excecao) — senao o jogador
+    //    comeca em outro lugar e ve tela preta.
     const cam = this.camera;
     const savedPos = cam.position.clone();
-    const spots = [
-      new Vector3(0, 1.62, 2), new Vector3(0, 1.62, 14), new Vector3(-7, 1.62, 13),
-      new Vector3(6, 1.62, 32), new Vector3(0, 1.62, 40),
-    ];
-    for (const p of spots) {
-      cam.position.copyFrom(p);
-      // espera um frame real (para compilar) com timeout de seguranca: se o
-      // render loop nao disparar (cena nao pronta), nao trava o loading
-      await new Promise<void>(resolve => {
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          scene.onAfterRenderObservable.remove(obs);
-          resolve();
-        };
-        const obs = scene.onAfterRenderObservable.addOnce(finish);
-        setTimeout(finish, 250);
-      });
+    try {
+      const spots = [
+        new Vector3(0, 1.62, 2), new Vector3(0, 1.62, 14), new Vector3(-7, 1.62, 13),
+        new Vector3(6, 1.62, 32), new Vector3(0, 1.62, 40),
+      ];
+      for (const p of spots) {
+        cam.position.copyFrom(p);
+        // espera um frame real (para compilar) com timeout de seguranca: se o
+        // render loop nao disparar (cena nao pronta), nao trava o loading
+        await new Promise<void>(resolve => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            scene.onAfterRenderObservable.remove(obs);
+            resolve();
+          };
+          const obs = scene.onAfterRenderObservable.addOnce(finish);
+          setTimeout(finish, 250);
+        });
+      }
+    } finally {
+      cam.position.copyFrom(savedPos);
     }
-    cam.position.copyFrom(savedPos);
   }
 
   private applyAssetTextures(manifest: Record<string, string> | null): void {
@@ -460,41 +465,7 @@ export class Game {
     this.flashlightOn = true;
 
     // --- pipeline de pos-processamento ----------------------------------------------
-    // HDR so em WebGPU: em WebGL2 (ex: Firefox) o framebuffer HDR e instavel e
-    // pode renderizar tela preta. LDR funciona em qualquer lugar.
-    const hdr = this.engine instanceof WebGPUEngine;
-    let pp: DefaultRenderingPipeline;
-    try {
-      pp = new DefaultRenderingPipeline('pp', hdr, scene, [cam]);
-    } catch (e) {
-      console.warn('[pp] pipeline falhou; tentando LDR:', e);
-      pp = new DefaultRenderingPipeline('pp', false, scene, [cam]);
-    }
-    pp.fxaaEnabled = true;
-    pp.samples = 1;
-    // ACES tone mapping
-    scene.imageProcessingConfiguration.toneMappingEnabled = true;
-    scene.imageProcessingConfiguration.toneMappingType = 1; // TONEMAPPING_ACES
-    scene.imageProcessingConfiguration.exposure = 1.15;
-    scene.imageProcessingConfiguration.contrast = 1.15;
-    // bloom
-    pp.bloomEnabled = true;
-    pp.bloomThreshold = 0.55;
-    pp.bloomWeight = 0.45;
-    pp.bloomKernel = 48;
-    pp.bloomScale = 0.5;
-    // vinheta + grao + aberracao cromatica via ImageProcessing post process
-    pp.imageProcessingEnabled = true;
-    pp.imageProcessing.vignetteEnabled = true;
-    pp.imageProcessing.vignetteWeight = 2.6;
-    pp.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
-    pp.imageProcessing.vignetteCameraFov = 1.1;
-    pp.grainEnabled = true;
-    pp.grain.intensity = 14;
-    pp.grain.animated = true;
-    pp.chromaticAberrationEnabled = true;
-    pp.chromaticAberration.aberrationAmount = 14;
-    this.pipeline = pp;
+    this.createPipeline();
 
     // --- particulas: poeira nos feixes de luz ----------------------------------------
     this.dustPS = makeDust(scene, this.engine);
@@ -513,6 +484,9 @@ export class Game {
     const kd = (e: KeyboardEvent) => {
       this.keys.add(e.code);
       if (e.code === 'KeyF') this.toggleFlashlight();
+      // P: alterna o pipeline de pos-processamento (util para diagnosticar tela
+      // preta em WebGL2/Firefox — se desligar resolver, o pipeline e a causa)
+      if (e.code === 'KeyP') this.togglePipeline();
     };
     const ku = (e: KeyboardEvent) => this.keys.delete(e.code);
     window.addEventListener('keydown', kd);
@@ -595,6 +569,15 @@ export class Game {
       this.started = true;
       this.scene.onBeforeRenderObservable.add(() => this.update());
     }
+    // diagnostico: ajuda a depurar tela preta (ex: Firefox) via console
+    try {
+      const c = this.canvas;
+      console.info('[begin] engine:', this.engine.constructor.name,
+        '| canvas:', c.width + 'x' + c.height,
+        '| cam:', this.camera.position.x.toFixed(1), this.camera.position.y.toFixed(1), this.camera.position.z.toFixed(1),
+        '| luzes:', this.scene.lights.length,
+        '| meshes:', this.scene.meshes.length);
+    } catch { /* ignora */ }
     // Esconde o menu IMEDIATAMENTE no clique, sem depender do pointerlockchange.
     // No Firefox o pointer lock pode nao ser concedido na hora (ou o evento nao
     // disparar), deixando o menu visivel ou a cena presa. O pointer lock e
@@ -622,26 +605,18 @@ export class Game {
 
   /**
    * Limita (ou nao) o framerate do render.
-   * - 60 (padrao): usa updateTargetFrameRate(60) — estavel em 60.
-   * - 0 (LIVRE): loop custom sem throttle via requestAnimationFrame direto,
-   *   renderizando o mais rapido possivel (o FPS oscila conforme a carga, em
-   *   vez de cravar no refresh do monitor). Cuidado: pode esquentar a GPU.
+   * - 60 (padrao): loop padrao do Babylon (rAF do engine, trava no vsync do
+   *   monitor ~60). Nao ha API de frame rate neste build do Babylon
+   *   (setTargetFrameRate/updateTargetFrameRate nao existem), entao o "60" e
+   *   simplesmente o loop natural.
+   * - 0 (LIVRE): loop custom com setTimeout(0) — NAO usa requestAnimationFrame
+   *   (rAF trava no refresh do monitor). setTimeout renderiza o mais rapido
+   *   possivel, entao o FPS oscila de verdade conforme a carga (pode passar de
+   *   60 e esquentar a GPU).
    */
   private applyFpsCap(): void {
-    if (this.fpsCap > 0) {
-      // volta ao loop padrao do Babylon com cap de fps
-      this.useCustomLoop = false;
-      try {
-        void this.engine.updateTargetFrameRate(this.fpsCap);
-      } catch (e) {
-        console.warn('[fps] updateTargetFrameRate falhou:', e);
-      }
-      this.ensureRenderLoop();
-    } else {
-      // loop custom: rAF sem throttle (FPS livre de verdade)
-      this.useCustomLoop = true;
-      this.ensureRenderLoop();
-    }
+    this.useCustomLoop = this.fpsCap <= 0;
+    this.ensureRenderLoop();
   }
 
   private useCustomLoop = false;
@@ -652,16 +627,17 @@ export class Game {
     if (this.useCustomLoop) {
       if (this.customLoopRunning) return;
       this.customLoopRunning = true;
-      // para o loop padrao se houver
+      // para o loop padrao do Babylon se houver
       try { this.engine.stopRenderLoop(); } catch { /* ignora */ }
       const tick = () => {
         if (!this.customLoopRunning) return;
         if (this.scene && this.scene.activeCamera) this.scene.render();
-        requestAnimationFrame(tick);
+        // setTimeout(0) em vez de rAF: nao espera o refresh do monitor
+        setTimeout(tick, 0);
       };
-      requestAnimationFrame(tick);
+      setTimeout(tick, 0);
     } else {
-      // loop padrao do Babylon (com fpsRange/targetFrameRate se setado)
+      // loop padrao do Babylon (vsync do monitor)
       if (!this.customLoopRunning) {
         this.ensureStandardLoop();
       }
@@ -681,6 +657,65 @@ export class Game {
     this.flashlightOn = !this.flashlightOn;
     this.flashlight.intensity = this.flashlightOn ? 30 : 0;
   }
+
+  /** Cria (ou recria) o pipeline de pos-processamento. HDR so em WebGPU. */
+  private createPipeline(): void {
+    const scene = this.scene;
+    const cam = this.camera;
+    // HDR so em WebGPU: em WebGL2 (ex: Firefox) o framebuffer HDR e instavel e
+    // pode renderizar tela preta. LDR funciona em qualquer lugar.
+    const hdr = this.engine instanceof WebGPUEngine;
+    let pp: DefaultRenderingPipeline;
+    try {
+      pp = new DefaultRenderingPipeline('pp', hdr, scene, [cam]);
+    } catch (e) {
+      console.warn('[pp] pipeline falhou; tentando LDR:', e);
+      pp = new DefaultRenderingPipeline('pp', false, scene, [cam]);
+    }
+    pp.fxaaEnabled = true;
+    pp.samples = 1;
+    // ACES tone mapping
+    scene.imageProcessingConfiguration.toneMappingEnabled = true;
+    scene.imageProcessingConfiguration.toneMappingType = 1; // TONEMAPPING_ACES
+    scene.imageProcessingConfiguration.exposure = 1.15;
+    scene.imageProcessingConfiguration.contrast = 1.15;
+    // bloom
+    pp.bloomEnabled = true;
+    pp.bloomThreshold = 0.55;
+    pp.bloomWeight = 0.45;
+    pp.bloomKernel = 48;
+    pp.bloomScale = 0.5;
+    // vinheta + grao + aberracao cromatica via ImageProcessing post process
+    pp.imageProcessingEnabled = true;
+    pp.imageProcessing.vignetteEnabled = true;
+    pp.imageProcessing.vignetteWeight = 2.6;
+    pp.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
+    pp.imageProcessing.vignetteCameraFov = 1.1;
+    pp.grainEnabled = true;
+    pp.grain.intensity = 14;
+    pp.grain.animated = true;
+    pp.chromaticAberrationEnabled = true;
+    pp.chromaticAberration.aberrationAmount = 14;
+    this.pipeline = pp;
+    this.pipelineEnabled = true;
+  }
+
+  /**
+   * Alterna o pipeline de pos-processamento (tecla P). Util para diagnosticar
+   * tela preta em WebGL2/Firefox: se desligar resolver, o pipeline e a causa.
+   */
+  private togglePipeline(): void {
+    if (this.pipelineEnabled) {
+      try { this.pipeline.dispose(); } catch { /* ignora */ }
+      this.pipelineEnabled = false;
+      console.info('[pp] pipeline DESLIGADO (tecla P)');
+    } else {
+      this.createPipeline();
+      console.info('[pp] pipeline LIGADO (tecla P)');
+    }
+  }
+
+  private pipelineEnabled = true;
 
   private update(): void {
     const dt = Math.min(this.engine.getDeltaTime() / 1000, 0.05);
