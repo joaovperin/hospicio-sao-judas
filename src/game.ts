@@ -7,7 +7,7 @@ import {
 import { buildWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
 import { LightDirector } from './lightDirector';
-import { loadManifest, placeModel, assetTexture } from './assets';
+import { loadManifest, placeModel, assetTexture, assetUrl } from './assets';
 import {
   placeGore, loadGoreLevel, saveGoreLevel, nextGoreLevel,
 } from './gore';
@@ -582,13 +582,13 @@ export class Game {
 
   /** Usa a arte do titulo (Krea) como fundo do menu, se existir. */
   private setupTitleArt(): void {
-    fetch('/assets/manifest.json')
+    fetch(assetUrl('assets/manifest.json'))
       .then(r => (r.ok ? r.json() : null))
       .then((data: { assets?: Array<{ id: string; arquivo: string; status: string }> } | null) => {
         const art = data?.assets?.find(a => a.id === 'img_title' && a.status === 'ok');
         if (!art) return;
         this.menuEl.style.background =
-          `linear-gradient(rgba(5,3,4,0.55), rgba(0,0,0,0.85)), url('/${art.arquivo}') center/cover no-repeat`;
+          `linear-gradient(rgba(5,3,4,0.55), rgba(0,0,0,0.85)), url("${assetUrl(art.arquivo)}") center/cover no-repeat`;
       })
       .catch(() => { /* menu mantem o gradiente */ });
   }

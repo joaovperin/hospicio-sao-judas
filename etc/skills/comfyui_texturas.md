@@ -7,12 +7,12 @@ resolução controlada). Esta skill usa o mesmo pipeline da skill
 
 ## Pipeline recomendado
 
-1. Gerar com Krea (workflow `image_krea2_turbo_t2i.json`), 1:1, 1 MP.
+1. Gerar com Krea usando `etc/skills/workflows/image_krea2_turbo_t2i.json`, 1:1, 1 MP.
 2. Baixar/copiar o PNG da pasta de saída.
-3. Pré-processar com Pillow (se existir; senão usar o PNG direto):
-   - redimensionar para 1024 px (faixa aceita: 1024–2048);
-   - crossfade das bordas (blend entre borda oposta) para emendar o tile;
-   - salvar JPG qualidade ~90.
+3. Pre-processar com Pillow quando disponivel; sem Pillow, preservar PNG e registrar a extensao `.png` no manifest.
+   - redimensionar mantendo proporcao;
+   - crossfade das bordas;
+   - salvar JPG qualidade ~90 quando a conversao concluir.
 
 ## Prompt (sempre em inglês)
 
@@ -40,7 +40,7 @@ Evite: "photo", "realistic lighting", objetos — tudo que quebre o tile.
 ## Code (resumo do que está em `etc/skills/tools/generate_assets.py`)
 
 ```python
-wf = json.load(open("image_krea2_turbo_t2i.json", encoding="utf-8"))
+wf = json.load(open("etc/skills/workflows/image_krea2_turbo_t2i.json", encoding="utf-8"))
 wf["30:19"]["inputs"]["value"] = PROMPT        # SEMPRE via inputs!
 wf["30:3"]["inputs"]["seed"] = random_seed     # troque sempre
 wf["49"]["inputs"]["aspect_ratio"] = "1:1 (Square)"
@@ -82,6 +82,6 @@ base.save(jpg, quality=90)
 
 ## Verificação
 
-- Compare hashes entre texturas diferentes: `hashlib.md5` de dois arquivos
+- Compare hashes entre texturas diferentes: `hashlib.sha256` de dois arquivos
   IGUAIS = o prompt/seed não foi aplicado (veja `comfyui_imagens.md`).
 - Abra a imagem e confira se o material bate com o prompt.

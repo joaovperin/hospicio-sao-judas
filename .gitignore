@@ -8,3 +8,4 @@ _bkp
 backup_v1
 __pycache__
 release/
+/build/

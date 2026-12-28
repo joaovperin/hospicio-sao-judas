@@ -16,6 +16,8 @@ web, validação de assets por hash e empacotamento.
 |---|---|
 | `npm run release` | bump de patch + testes + build + empacota (exe portable) |
 | `npm run release:zip` | idem + ZIP do diretório empacotado |
+| `npm run assets:optimize -- --preset balanced` | cria cópias otimizadas dos GLBs sem alterar os originais |
+| `npm run build:itch -- --require-optimized` | build web + ZIP HTML5 para upload manual ao itch.io |
 | `python tools/build.py` | mesmo que `npm run release` |
 | `python tools/build.py --no-bump` | build sem aumentar a versão |
 | `python tools/build.py --zip` | build + ZIP |
@@ -51,7 +53,7 @@ web, validação de assets por hash e empacotamento.
 
 ## Estrutura do empacotamento
 
-- `electron/main.js` — sobe servidor estático embutido em `127.0.0.1:8765`
+- `electron/main.cjs` — sobe servidor estático embutido em `127.0.0.1:8765`
   e abre o jogo numa `BrowserWindow`. Resolve `dist/` e `assets/` tanto em
   dev quanto dentro do `asar`.
 - `package.json` → campo `build` (electron-builder):
@@ -59,7 +61,7 @@ web, validação de assets por hash e empacotamento.
   - `extraFiles`: copia `release/stage/dist` → `dist` e
     `release/stage/assets` → `assets` dentro do app.
   - `asar: true`, alvo `win` portable + dir.
-- Resultado: `app.asar` ~50 MB (só os 32 assets oficiais), exe ~218 MB.
+- Os tamanhos variam conforme os assets oficiais incluídos e a versão do Electron.
 
 ## Saída
 
@@ -87,7 +89,7 @@ release/
 | Build aborta em "HASH DIVERGE" | asset alterado fora do pipeline | rode `python tools/assets_map.py` p/ regenerar |
 | Build aborta em "FALTANDO" | asset do mapa sumiu | regenere o mapa ou recrie o asset |
 | Exe muito grande (>300 MB) | `_bkp` ou outro lixo entrou | confira `build.files`/`extraFiles`; rode o stage limpo |
-| Jogo abre mas tela preta | `dist/` ou `assets/` não servidos | confira o `extraFiles` e o `main.js` (porta 8765) |
+| Jogo abre mas tela preta | `dist/` ou `assets/` não servidos | confira o `extraFiles` e o `electron/main.cjs` (porta 8765) |
 | Sem áudio | autoplay policy | o jogo inicia áudio no clique do menu (esperado) |
 | SmartScreen avisa | exe sem assinatura | normal; "Mais informações → Executar mesmo assim" |
 

@@ -10,25 +10,22 @@ import os
 import random
 import sys
 import time
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(__file__))
+ROOT = str(Path(__file__).resolve().parents[3])
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comfy_client as c  # noqa: E402
 
-import comfy_client as c  # noqa: E402
-
-WF_DIR = r"C:\projects\ai_playground\comfyui_workflows"
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # hospicio-horror/
+WF_DIR = Path(os.environ.get("COMFYUI_WORKFLOW_DIR", Path(ROOT) / "etc" / "skills" / "workflows"))
 LOGS = os.path.join(ROOT, "logs")
-os.makedirs(LOGS, exist_ok=True)
-
-_logf = open(os.path.join(LOGS, "passo0.log"), "a", encoding="utf-8")
 
 
 def plog(msg: str) -> None:
     line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
     print(line, flush=True)
-    _logf.write(line + "\n")
-    _logf.flush()
+    os.makedirs(LOGS, exist_ok=True)
+    with open(os.path.join(LOGS, "passo0.log"), "a", encoding="utf-8") as log_file:
+        log_file.write(line + "\n")
 
 
 def seed():
@@ -36,10 +33,13 @@ def seed():
 
 
 def set_in(wf: dict, node: str, field: str, value) -> None:
-    """Define node['inputs'][field]; valida que o no existe."""
-    if node not in wf:
+    """Set an existing API-format input; fail instead of silently adding a typo."""
+    if node not in wf or not isinstance(wf[node], dict):
         raise KeyError(f"no {node} nao existe no workflow")
-    wf[node].setdefault("inputs", {})[field] = value
+    inputs = wf[node].get("inputs")
+    if not isinstance(inputs, dict) or field not in inputs:
+        raise KeyError(f"input {field!r} nao existe no no {node}")
+    inputs[field] = value
 
 
 def run_krea(prompt: str, prefix: str, aspect: str = "1:1 (Square)") -> str:
@@ -49,8 +49,7 @@ def run_krea(prompt: str, prefix: str, aspect: str = "1:1 (Square)") -> str:
     ("1:1 (Square)", "16:9 (Widescreen)", ...). Valor invalido faz o grafo
     abortar em silencio (so o preview de texto roda, sem SaveImage).
     """
-    """Gera imagem com Krea e retorna caminho local do PNG."""
-    wf = c.load_workflow(os.path.join(WF_DIR, "image_krea2_turbo_t2i.json"))
+    wf = c.load_workflow(WF_DIR / "image_krea2_turbo_t2i.json")
     # conforme o prompt do projeto: Refine Prompt (30:24) e LoRA (30:23)
     # ficam como estao no arquivo original (nao tocamos neles)
     set_in(wf, "30:19", "value", prompt)
@@ -73,15 +72,10 @@ def run_krea(prompt: str, prefix: str, aspect: str = "1:1 (Square)") -> str:
 def run_trellis(image_path: str, obj_id: str) -> str:
     """Gera GLB de um objeto a partir de imagem. Timeout 40 min."""
     fname = c.upload_image(image_path, f"hospicio_{obj_id}.png")
-    wf = c.load_workflow(os.path.join(WF_DIR, "3d_pixal3d_trellis2_image_to_model.json"))
+    wf = c.load_workflow(WF_DIR / "3d_pixal3d_trellis2_web_optimized.json")
     set_in(wf, "122", "image", fname)
     for k in ("3", "12", "18", "23"):
         set_in(wf, k, "seed", seed())
-    # alivia a VRAM: malha decimada e textura menor (o export default e 700k faces / 4096px)
-    set_in(wf, "186", "target_face_count", 40000)
-    set_in(wf, "288", "value", 2048)
-    set_in(wf, "224", "resolution", 1024)
-    set_in(wf, "233", "resolution", 1024)
     pid = c.queue_prompt(wf)
     plog(f"trellis '{obj_id}' enfileirado: {pid} (timeout 40min)")
     t0 = time.time()
@@ -103,7 +97,7 @@ def run_trellis(image_path: str, obj_id: str) -> str:
 
 def run_audio(prompt: str, choice: str, seconds: float, prefix: str) -> str:
     """Gera audio com Stable Audio 3. Retorna caminho local do mp3."""
-    wf = c.load_workflow(os.path.join(WF_DIR, "audio_stable_audio_3_medium.json"))
+    wf = c.load_workflow(WF_DIR / "audio_stable_audio_3_medium.json")
     set_in(wf, "52:31", "value", prompt)
     set_in(wf, "52:43", "choice", choice)
     set_in(wf, "52:36", "value", seconds)

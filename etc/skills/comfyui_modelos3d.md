@@ -14,10 +14,11 @@ fria, corpo coberto por lençol.
 
 | Item | Valor |
 |---|---|
-| Base da API | `http://127.0.0.1:8188` |
-| Workflow base | `C:\projects\ai_playground\comfyui_workflows\3d_pixal3d_trellis2_image_to_model.json` |
+| Base da API | `COMFYUI_BASE_URL` ou `http://127.0.0.1:8188` |
+| Workflow de origem | `etc/skills/workflows/3d_pixal3d_trellis2_image_to_model.json` |
+| Workflow web recomendado | `etc/skills/workflows/3d_pixal3d_trellis2_web_optimized.json` |
 | Pasta de ENTRADA que o LoadImage lê | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\input\` |
-| Pasta de SAÍDA | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\3d\` (prefixo `3d/ComfyUI`) |
+| Pasta de SAÍDA | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\3d\` (prefixo `3d/WebOptimized` no workflow web) |
 
 > A pasta `Comfy-Desktop\input\` existe, mas NÃO é a que o servidor valida:
 > arquivo só lá fora gera `Invalid image file` (HTTP 400 no POST /prompt).
@@ -36,14 +37,15 @@ exemplo do workflow e você recebe o modelo do exemplo.
 |---|---|---|
 | `"122"` | LoadImage | `image` = nome do arquivo na pasta de input |
 | `"3"`, `"12"`, `"18"`, `"23"` | KSampler | `seed` — troque os 4 a cada geração |
-| `"186"` | DecimateMesh | `target_face_count`: default 700000 → **use ~40000** p/ web |
-| `"288"` | PrimitiveInt | resolução de textura: default 4096 → **use 2048** (1024 p/ objetos pequenos) |
-| `"224"` | BakeNormalMapFromMesh | `resolution` 1024 (opcional, alivia VRAM) |
+| `"186"` | DecimateMesh | `target_face_count`: 50000 no workflow web; ajuste conforme o detalhe |
+| `"288"` | PrimitiveInt | resolução de textura: 1024 no workflow web |
+| `"224"` | BakeNormalMapFromMesh | `resolution`: 1024 no workflow web |
 | `"233"` | BakeAmbientOcclusion | `resolution` 1024 (opcional) |
 | `"322"` | Save3DAdvanced | salva o GLB em `3d/` — NÃO mexa em `viewport_state` |
 
-O `filename_prefix` do nó 322 é `"3d/ComfyUI"`: os arquivos saem como
-`ComfyUI_00001.glb`, `ComfyUI_00002.glb`... em `ComfyUI-Shared\3d\`.
+O workflow web usa `filename_prefix` `"3d/WebOptimized"`; os arquivos saem na
+pasta `ComfyUI-Shared\3d\`. O workflow de origem continua disponível para
+modelos que precisem de resolução maior.
 
 ## Fluxo completo
 
@@ -53,37 +55,32 @@ O `filename_prefix` do nó 322 é `"3d/ComfyUI"`: os arquivos saem como
    abandoned, rusty, horror` (1:1, 1 MP).
 2. **Copiar a imagem** UMA a uma para `ComfyUI-Shared\input\` com nome estável
    (ex.: `hospicio_wheelchair.png`).
-3. **Enviar o workflow Trellis** com os campos acima; timeout de **40 minutos
+3. **Enviar o workflow web Trellis**; timeout de **40 minutos
    por modelo** (o fluxo é lento e pesado). **Nunca cancele antes do timeout.**
 4. **Concluído?** Consulte `/history/<prompt_id>`; o GLB sai na chave `"3d"`
    do nó `"322"` (não em `"images"`!). Baixe com `/view?...&type=output` ou
    copie de `ComfyUI-Shared\3d\`.
-5. **Valide**: abra o GLB (triângulos ~40k, bounding box plausível, textura
-   presente). Compare hash entre modelos diferentes — iguais = prompt não
-   aplicado.
+5. **Valide**: compare a contagem ao alvo (50k faces no workflow web), bounding box plausivel e texturas presentes.
 
 ## Code (resumo do que está em `etc/skills/tools/teste_ponta_a_ponta.py`)
 
 ```python
 fname = upload_image(png, "hospicio_<obj>.png")   # -> ComfyUI-Shared\input
-wf = json.load(open(TRELLIS_JSON, encoding="utf-8"))
+wf = json.load(open("etc/skills/workflows/3d_pixal3d_trellis2_web_optimized.json", encoding="utf-8"))
 wf["122"]["inputs"]["image"] = fname
 for k in ("3", "12", "18", "23"):
     wf[k]["inputs"]["seed"] = random_seed
-wf["186"]["inputs"]["target_face_count"] = 40000
-wf["288"]["inputs"]["value"] = 2048
+wf["186"]["inputs"]["target_face_count"] = 50000
+wf["288"]["inputs"]["value"] = 1024
 # POST /prompt -> wait /history -> node "322" outputs["3d"][0]["filename"]
 ```
 
-## Memória (RTX 5070 Ti 16 GB, RAM 64 GB, agente já ocupando recursos)
+## Memoria
 
-- Um trabalho POR VEZ, nunca em paralelo.
-- Entre etapas (imagem -> 3D -> áudio), chame `POST /free` com
-  `{"unload_models": true, "free_memory": true}` e aguarde ~20 s.
-- Erro de memória? `/free`, espere 20 s e tente de novo com configuração
-  menor (menos faces, textura 1024).
-- ComfyUI parado de responder? NÃO reinicie: registre e encerre com o
-  relatório do que já foi gerado.
+- Consulte `/system_stats` e rode um modelo por vez.
+- Entre etapas, use `/free` e aguarde a memoria baixar antes de iniciar outro modelo.
+- Se houver erro de memoria, reduza textura ou alvo de faces e registre a configuracao usada.
+- Nao reinicie o ComfyUI para recuperar um job sem conferir queue e history.
 
 ## Longos: rode em segundo plano
 
@@ -106,7 +103,7 @@ wf["288"]["inputs"]["value"] = 2048
 1. `Invalid image file` -> a imagem não está em `ComfyUI-Shared\input\`.
 2. Modelo igual ao de exemplo -> campos fora de `inputs` ou seed repetida
    (cache).
-3. GLB enorme (60 MB) -> `target_face_count` não reduzido (40k p/ web).
+3. GLB enorme (60 MB) -> `target_face_count` não reduzido (50k no workflow web).
 4. `outputs` vazio no history -> confira a chave `"3d"` do nó 322 e o
    fallback: GLB mais novo em `ComfyUI-Shared\3d\`.
 5. Timeout antes de 40 min = você cortou um job que ainda estava rodando.

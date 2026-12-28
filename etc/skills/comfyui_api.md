@@ -12,11 +12,11 @@ criar um lote retomável. As skills específicas estão em:
 
 | Item | Valor |
 |---|---|
-| Base | `http://127.0.0.1:8188` |
+| Base | `COMFYUI_BASE_URL` or `http://127.0.0.1:8188` |
 | Health check | `GET /system_stats` |
-| Workflows (formato API) | `C:\projects\ai_playground\comfyui_workflows\` |
-| Entrada (LoadImage lê daqui) | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\input\` — o servidor roda com `--input-directory` apontando pra cá. Gravar em `Comfy-Desktop\input\` NÃO basta |
-| Saída | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\` |
+| Workflows (formato API) | `etc/skills/workflows/`; override: `COMFYUI_WORKFLOW_DIR` |
+| Entrada (LoadImage) | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\input\`; override: `COMFYUI_INPUT_DIR` |
+| Saída | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\`; override: `COMFYUI_OUTPUT_DIR` |
 
 ## Endpoints
 
@@ -49,23 +49,18 @@ Entradas idênticas a um job anterior => `execution_cached` no log e o
 resultado antigo volta em segundos. Mitigação: trocar `seed` (Krea: nó
 `30:3`; Trellis: nós `3/12/18/23`; Stable Audio: nó `52:3`).
 
-## Memória e concorrência
+## Memoria e concorrencia
 
-- Máq.: RTX 5070 Ti 16 GB + 64 GB RAM, com o agente já consumindo VRAM/RAM.
-- UM trabalho por vez. Entre etapas, `POST /free` + espera ~20 s.
-- Falha por memória: `/free`, 20 s, retry com config menor (menos faces,
-  textura 1024). Até 3 tentativas por item.
-- Se o servidor parar de responder: NÃO reinicie. Registre e finalize com o
-  relatório do que já existe.
+- Confira a VRAM disponivel em `/system_stats` antes de enfileirar um modelo pesado.
+- Rode um job por vez neste servidor. Entre etapas, use `POST /free` e aguarde a liberacao antes do proximo job pesado.
+- Em falha de memoria, libere memoria e reduza faces ou resolucao; mantenha o original do workflow.
+- Se o servidor parar de responder, nao reinicie automaticamente. Registre o estado e preserve os outputs concluidos.
 
 ## Jobs longos sem bloquear o terminal
 
-- Modelo 3D: timeout de 40 min por job; poll de `/history` a cada 5 s.
-- Rode o lote como processo desanexado (ex.: PowerShell
-  `Start-Process python -NoNewWindow -RedirectStandardOutput logs\x.log`)
-  e acompanhe o arquivo de log. O timeout de 600 s de um comando de shell
-  NÃO mata o processo desanexado — ele continua e você relê o log depois.
-- Nunca deixe o terminal bloqueado por mais de 2 minutos.
+- O Trellis pode levar ate 40 minutos; o cliente consulta `/history` a cada 5 segundos e nao cancela ao atingir timeout.
+- Para iniciar o lote em segundo plano, rode `python etc/skills/tools/run_lote.py --only models`. O launcher retorna com o PID; acompanhe `logs/lote.log`.
+- Se o timeout ocorrer, confira ComfyUI e history antes de tentar de novo. Nao envie um job duplicado enquanto o primeiro ainda estiver rodando.
 
 ## Lote retomável (padrão usado em `tools/generate_assets.py`)
 
@@ -78,7 +73,8 @@ resultado antigo volta em segundos. Mitigação: trocar `seed` (Krea: nó
 ## Validação de resultado (sempre!)
 
 1. Arquivo existe e tem tamanho > 0.
-2. Hashes (md5) diferem entre itens diferentes — iguais = prompt não aplicado.
+2. SHA-256 idêntico indica arquivo idêntico; confira também o preview, pois
+   objetos ou imagens podem coincidir por acaso.
 3. Imagem: olhe se bate com o prompt. GLB: triângulos e bounding box
    plausíveis (`etc/skills/tools/inspect_glb.py <arquivo.glb>`). Áudio:
    duração e conteúdo.
@@ -90,7 +86,7 @@ resultado antigo volta em segundos. Mitigação: trocar `seed` (Krea: nó
 - `etc/skills/tools/teste_ponta_a_ponta.py` — prova de pipeline (1 de cada tipo).
 - `etc/skills/tools/generate_assets.py` + `assets_plan.json` (na raiz do
   projeto) — lote completo.
-- `etc/skills/tools/run_lote.py` — wrapper desanexado com log em `logs/`.
+- `etc/skills/tools/run_lote.py` — inicia um processo desanexado e registra o PID.
 - `etc/skills/tools/inspect_glb.py <arquivo.glb>` — valida GLB (triângulos,
   bounding box, texturas).
 
@@ -99,6 +95,6 @@ posição e funcionam de qualquer cwd. Uso típico, a partir da raiz do jogo:
 
 ```
 python etc\skills\tools\teste_ponta_a_ponta.py
-python etc\skills\tools\run_lote.py               # lote inteiro (retomável)
-python etc\skills\tools\run_lote.py --only models # só uma categoria
+python etc\skills\tools\run_lote.py                 # lote inteiro
+python etc\skills\tools\run_lote.py --only models   # so modelos
 ```
