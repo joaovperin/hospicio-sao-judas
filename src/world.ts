@@ -13,13 +13,22 @@ import { wheelchair, gurney, hospitalBed, coldDrawer, autopsyTable, ivStand, cha
 //   hospicio:  x [1.8, 11.6], z [26, 38]    (porta na parede do corredor, z=32)
 // ---------------------------------------------------------------------------
 
+export interface ManagedLightDef {
+  light: PointLight;
+  radius: number;      // raio de efeito em metros (culling do LightDirector)
+  baseIntensity: number;
+  priority: number;
+}
+
+export const isEmergencyLight = (l: Light): boolean => l.name.startsWith('em');
+
 export interface WorldResult {
   colliders: Mesh[];        // meshes que bloqueiam o jogador
   casters: Mesh[];          // candidatos a sombra da lanterna
   fluorescentTubes: Mesh[]; // tubulos emissivos que piscam
-  fluorescentLights: PointLight[];
-  emergencyBulbs: Mesh[];
-  emergencyLights: PointLight[];
+  managedLights: ManagedLightDef[]; // luzes de ponto gerenciadas por distancia
+  fluorescentLights: PointLight[];  // subconjunto piscante (fluorescentes)
+  emergencyLights: PointLight[];    // subconjunto pulsante (emergenciais)
   flickerRoot: TransformNode;
 }
 
@@ -34,6 +43,7 @@ export function buildWorld(scene: Scene): WorldResult {
   const emergencyLights: PointLight[] = [];
 
   const casters: Mesh[] = [];
+  const managedLights: ManagedLightDef[] = [];
 
   const world = new TransformNode('world', scene);
 
@@ -121,12 +131,12 @@ export function buildWorld(scene: Scene): WorldResult {
 
   // --- Sala de necropsia -----------------------------------------------------------
   buildMorgue(scene, world, mats, addBox, casters, {
-    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, casters,
+    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, casters, managedLights,
   });
 
   // --- Quarto do hospicio ------------------------------------------------------------
   buildWard(scene, world, mats, addBox, casters, {
-    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, casters,
+    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, casters, managedLights,
   });
 
   // --- Luminarias do corredor ------------------------------------------------------------
@@ -137,19 +147,17 @@ export function buildWorld(scene: Scene): WorldResult {
     node.position.set(0, WALL_H - 0.04, z);
     const { tube } = fluorescentFixture(scene, mats, node, 1.2);
     fluorescentTubes.push(tube);
-    if (i % 4 === 0) {
-      // poucas luzes de ponto: o shader PBR tem limite de uniforms e drivers
-      // WebGL2 reclamam com muitas. O resto do corredor e iluminado pela lanterna.
-      const l = new PointLight('fixL' + i, new Vector3(0, WALL_H - 0.3, z), scene);
-      l.falloffType = Light.FALLOFF_STANDARD;
-      l.diffuse = new Color3(0.75, 0.85, 0.7);
-      l.intensity = 6;
-      l.range = 9;
-      fluorescentLights.push(l);
-    }
+    // todas as luminarias tem luz real; o LightDirector culla as distantes
+    const l = new PointLight('fixL' + i, new Vector3(0, WALL_H - 0.3, z), scene);
+    l.falloffType = Light.FALLOFF_STANDARD;
+    l.diffuse = new Color3(0.75, 0.85, 0.7);
+    l.range = 10;
+    l.setEnabled(false); // o director assume o controle
+    fluorescentLights.push(l);
+    managedLights.push({ light: l, radius: 9, baseIntensity: 6, priority: 1 });
   });
 
-  // luz de emergencia vermelha: so uma, no necropsio (menos luzes = shader mais leve)
+  // luz de emergencia vermelha no necropsio: prioridade alta (atmosfera)
   const emN = new TransformNode('emN', scene);
   emN.parent = world;
   emN.position.set(-1.62, 2.6, 14.4);
@@ -158,10 +166,26 @@ export function buildWorld(scene: Scene): WorldResult {
   const emNL = new PointLight('emNL', new Vector3(-2.2, 2.4, 14.4), scene);
   emNL.falloffType = Light.FALLOFF_STANDARD;
   emNL.diffuse = new Color3(1, 0.08, 0.06);
-  emNL.range = 8;
+  emNL.range = 9;
+  emNL.setEnabled(false);
   emergencyLights.push(emNL);
+  managedLights.push({ light: emNL, radius: 8, baseIntensity: 4.5, priority: 2 });
 
-  return { colliders, casters, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, flickerRoot: world };
+  // luz de emergencia vermelha no fim do corredor (de volta, com culling)
+  const emE = new TransformNode('emE', scene);
+  emE.parent = world;
+  emE.position.set(1.62, 2.6, 41);
+  const bulbE = emergencyLight(scene, mats, emE);
+  emergencyBulbs.push(bulbE);
+  const emEL = new PointLight('emEL', new Vector3(1.0, 2.4, 41), scene);
+  emEL.falloffType = Light.FALLOFF_STANDARD;
+  emEL.diffuse = new Color3(1, 0.08, 0.06);
+  emEL.range = 9;
+  emEL.setEnabled(false);
+  emergencyLights.push(emEL);
+  managedLights.push({ light: emEL, radius: 9, baseIntensity: 4.5, priority: 2 });
+
+  return { colliders, casters, fluorescentTubes, managedLights, fluorescentLights, emergencyLights, flickerRoot: world };
 }
 
 interface RoomCtx {
@@ -171,6 +195,7 @@ interface RoomCtx {
   fluorescentLights: PointLight[];
   emergencyBulbs: Mesh[];
   emergencyLights: PointLight[];
+  managedLights: ManagedLightDef[];
 }
 
 type AddBox = (
@@ -278,11 +303,18 @@ function buildMorgue(
   // pia de autofia
   addBox('sink', 0.7, 0.9, 0.55, -2.6, 0.45, 18.9, mats.steel, true, true);
 
-  // luminaria com defeito (so tubo emissivo; a sala e iluminada pela lanterna)
+  // luminaria com defeito: tubo emissivo + luz real gerenciada por distancia
   const fix = new TransformNode('morgueFix', scene);
   fix.parent = world; fix.position.set(-7, WALL_H - 0.04, 13);
   const { tube } = fluorescentFixture(scene, mats, fix, 1.4);
   ctx.fluorescentTubes.push(tube);
+  const l = new PointLight('morgueL', new Vector3(-7, WALL_H - 0.3, 13), scene);
+  l.falloffType = Light.FALLOFF_STANDARD;
+  l.diffuse = new Color3(0.7, 0.8, 0.66);
+  l.range = 14;
+  l.setEnabled(false);
+  ctx.fluorescentLights.push(l);
+  ctx.managedLights.push({ light: l, radius: 12, baseIntensity: 7, priority: 1 });
 }
 
 function buildWard(
@@ -349,11 +381,18 @@ function buildWard(
     addBox('winFrameV' + z, 0.06, 1.4, 0.06, 11.5, 1.9, z, mats.wood, false);
   }
 
-  // luminaria do quarto
+  // luminaria do quarto: tubo emissivo + luz real gerenciada por distancia
   const fix = new TransformNode('wardFix', scene);
   fix.parent = world; fix.position.set(6.6, WALL_H - 0.04, 32);
   const { tube } = fluorescentFixture(scene, mats, fix, 1.4);
   ctx.fluorescentTubes.push(tube);
+  const l = new PointLight('wardL', new Vector3(6.6, WALL_H - 0.3, 32), scene);
+  l.falloffType = Light.FALLOFF_STANDARD;
+  l.diffuse = new Color3(0.72, 0.8, 0.68);
+  l.range = 13;
+  l.setEnabled(false);
+  ctx.fluorescentLights.push(l);
+  ctx.managedLights.push({ light: l, radius: 11, baseIntensity: 6, priority: 1 });
 }
 
 function rand(a: number, b: number): number { return a + Math.random() * (b - a); }

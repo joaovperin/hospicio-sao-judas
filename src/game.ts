@@ -3,8 +3,9 @@ import {
   DefaultRenderingPipeline, ParticleSystem, Texture, SpotLight, HemisphericLight,
   ShadowGenerator, Light,
 } from '@babylonjs/core';
-import { buildWorld, WorldResult } from './world';
+import { buildWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
+import { LightDirector } from './lightDirector';
 import type { Mats } from './materials';
 
 // ---------------------------------------------------------------------------
@@ -16,6 +17,7 @@ export class Game {
   readonly engine: any; // WebGPUEngine | Engine: sem superclasse comum nos tipos
   readonly scene: Scene;
   private world!: WorldResult;
+  private lightDirector = new LightDirector(5);
   private camera!: UniversalCamera;
   private audio = new HorrorAudio();
   private flashlight!: SpotLight;
@@ -124,6 +126,11 @@ export class Game {
 
     // --- cenario (luzes criadas depois da lanterna, indices altos) --------------
     this.world = buildWorld(scene);
+
+    // registra as luzes do cenario no director de culling por distancia
+    for (const def of this.world.managedLights) {
+      this.lightDirector.add(def.light, def.radius, def.baseIntensity, def.priority);
+    }
 
     // sombra suave da lanterna (blur exponential, barato o suficiente para 120fps)
     const flShadow = new ShadowGenerator(1024, fl);
@@ -245,7 +252,9 @@ export class Game {
       cam.position.y += (1.62 - cam.position.y) * 0.2;
     }
 
-    // --- fluorescentes piscando com defeito ---------------------------------------
+    // --- culling de luzes por distancia + flicker/pulso como escala --------------
+    // o LightDirector decide quais luzes vao ao shader (com fade suave e
+    // histerese); aqui so calculamos os fatores de animacao de cada uma.
     this.flickerTimer -= dt;
     if (this.flickerTimer <= 0) {
       // sorteia novo estado de piscada
@@ -254,17 +263,23 @@ export class Game {
       this.flickerTimer = this.flickerState < 1 ? 0.03 + Math.random() * 0.12 : 0.8 + Math.random() * 3.5;
     }
     const micro = this.flickerState < 1 ? this.flickerState * (0.7 + 0.3 * Math.sin(this.clock * 90)) : 1;
-    for (const l of this.world.fluorescentLights) l.intensity = 6 * micro;
-    const tubeMat = this.scene.materials.find(m => m.name === 'tube');
+    const pulse = 0.55 + 0.45 * Math.sin(this.clock * 2.4);
+
+    const isEmergency = isEmergencyLight;
+    this.lightDirector.update(cam.position, dt, m =>
+      isEmergency(m.light) ? pulse : micro,
+    );
+
+    // os tubulos emissivos piscam junto (so os visiveis importam, mas o
+    // material e compartilhado -- piscar tudo e barato e da atmosfera)
+    const tubeMat = this.scene.materials.find(mm => mm.name === 'tube');
     if (tubeMat) {
       const s = tubeMat as unknown as { emissiveColor: Color3 };
       s.emissiveColor.set(0.85 * micro, 0.92 * micro, 0.8 * micro);
     }
 
-    // --- luz vermelha de emergencia pulsando ---------------------------------------
-    const pulse = 0.55 + 0.45 * Math.sin(this.clock * 2.4);
-    for (const l of this.world.emergencyLights) l.intensity = 4.5 * pulse;
-    const redMat = this.scene.materials.find(m => m.name === 'redLamp');
+    // --- luz vermelha de emergencia pulsando (emissivo) ---------------------------
+    const redMat = this.scene.materials.find(mm => mm.name === 'redLamp');
     if (redMat) {
       const s = redMat as unknown as { emissiveColor: Color3 };
       s.emissiveColor.set(pulse, 0.05 * pulse, 0.05 * pulse);

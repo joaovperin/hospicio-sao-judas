@@ -80,13 +80,15 @@ describe('Game (NullEngine)', () => {
     expect(meshes.some(m => m.name.startsWith('papers'))).toBe(true);       // papeis
   });
 
-  it('tem iluminacao minima: hemisferica + luzes de ponto + lanterna', () => {
+  it('tem iluminacao: hemisferica + lanterna + luzes gerenciadas por culling', () => {
     const lights = game.scene.lights;
     expect(lights.some(l => l.name === 'hemi')).toBe(true);
     expect(lights.some(l => l.name === 'flashlight')).toBe(true);
-    const points = lights.filter(l => l.name.startsWith('fixL') || l.name.startsWith('emNL'));
-    expect(points.length).toBeGreaterThan(2); // <= limite de uniforms do shader
-    expect(lights.length).toBeLessThanOrEqual(8); // nunca mais que estourar o shader
+    const points = lights.filter(l => l.name.startsWith('fixL') || l.name.startsWith('em'));
+    expect(points.length).toBeGreaterThan(10); // cena rica...
+    // ...mas o LightDirector mantem poucas habilitadas (limite do shader PBR)
+    const enabled = lights.filter(l => l.isEnabled() && l.name !== 'flashlight');
+    expect(enabled.length).toBeLessThanOrEqual(5);
   });
 
   it('lanterna e spot light presa a camera com sombra', () => {
@@ -139,6 +141,29 @@ describe('Game (NullEngine)', () => {
     const fwd = new Vector3(0, 0, 1);
     cam._collideWithWorld(fwd.scale(2));
     expect(cam.position.z).toBeGreaterThan(z0);
+  });
+
+  it('LightDirector integrado: luzes do mundo seguem a camera', () => {
+    const g = game as unknown as { update: () => void };
+    const cam = game.scene.activeCamera as unknown as { position: Vector3 };
+    const origDt = game.engine.getDeltaTime.bind(game.engine);
+    game.engine.getDeltaTime = () => 16.6;
+    try {
+      // no spawn (corredor, z~1.5): a luminaria fixL0 (z=3) deve acender
+      // apos alguns frames de update
+      cam.position.set(0, 1.62, 1.5);
+      for (let i = 0; i < 60; i++) g.update();
+      const near = game.scene.lights.find(l => l.name === 'fixL0')!;
+      expect(near.isEnabled()).toBe(true);
+      expect(near.intensity).toBeGreaterThan(0.5);
+
+      // bem longe (z=42): a mesma luz deve desligar
+      cam.position.set(0, 1.62, 42);
+      for (let i = 0; i < 120; i++) g.update();
+      expect(near.intensity).toBeLessThan(0.05);
+    } finally {
+      game.engine.getDeltaTime = origDt;
+    }
   });
 
   it('colisoes: camera nao atravessa parede do corredor', () => {
