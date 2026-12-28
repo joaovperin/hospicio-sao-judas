@@ -50,7 +50,7 @@ export class Game {
     this.scene.collisionsEnabled = true;
     this.scene.gravity = new Vector3(0, -0.12, 0);
     this.scene.fogMode = Scene.FOGMODE_EXP2;
-    this.scene.fogDensity = 0.085;
+    this.scene.fogDensity = 0.07;
     this.scene.fogColor = new Color3(0.02, 0.023, 0.028);
     this.scene.ambientColor = new Color3(0.06, 0.06, 0.07);
   }
@@ -79,7 +79,7 @@ export class Game {
     cam.setTarget(new Vector3(0, 1.55, 20));
     cam.minZ = 0.05;
     cam.fov = 1.15;
-    cam.speed = 0.09;
+    cam.speed = 0.045;
     cam.inertia = 0.55;
     cam.angularSensibility = 2200;
     cam.checkCollisions = true;
@@ -191,7 +191,7 @@ export class Game {
 
     // --- movimento WASD + corrida ------------------------------------------------
     const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    cam.speed = sprint ? 0.19 : 0.09;
+    cam.speed = sprint ? 0.1 : 0.045;
     const fwd = cam.getDirection(Vector3.Forward());
     fwd.y = 0;
     fwd.normalize();

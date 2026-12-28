@@ -9,8 +9,8 @@ import { wheelchair, gurney, hospitalBed, coldDrawer, autopsyTable, ivStand, cha
 // Construção do mundo: corredor, portas, necropsia, quarto do hospicio.
 // Layout (eixo Z = corredor, do spawn em direcao ao fim):
 //   corredor:  x [-1.6, 1.6], z [0, 44]
-//   necropsia: x [-12.6, -1.6], z [8, 20]   (porta no z=14)
-//   hospicio:  x [1.6, 11.6], z [26, 38]   (porta no z=32)
+//   necropsia: x [-12.6, -1.8], z [8, 20]   (porta na parede do corredor, z=14.4)
+//   hospicio:  x [1.8, 11.6], z [26, 38]    (porta na parede do corredor, z=32)
 // ---------------------------------------------------------------------------
 
 export interface WorldResult {
@@ -202,29 +202,31 @@ function roomShell(
   ceil.rotation.z = Math.PI;
   ceil.material = mats.ceiling;
   ceil.parent = world;
-  // paredes
+  // paredes (com offsets para fora da sala, sem sobrepor as paredes do corredor)
+  const outX0 = doorSide === 'x0' ? 0.2 : 0.2; // espessura 0.2 deslocada p/ fora
   addBox('rwN', w + 0.4, WALL_H, 0.2, cx, WALL_H / 2, z1 + 0.1, mats.tileUpper);
   addBox('rwS', w + 0.4, WALL_H, 0.2, cx, WALL_H / 2, z0 - 0.1, mats.tileUpper);
+  const wallX = doorSide === 'x0' ? x0 + outX0 : x1 - outX0;
   if (doorSide === 'x0') {
     // parede com porta em x0 (conecta ao corredor): gap no meio de z
     const gapZ = (z0 + z1) / 2;
     const segL = gapZ - 1.2 - z0, segR = z1 - (gapZ + 1.2);
-    addBox('rwW1', 0.2, WALL_H, segL, x0 - 0.1, WALL_H / 2, z0 + segL / 2, mats.tileUpper);
-    addBox('rwW2', 0.2, WALL_H, segR, x0 + 0.1, WALL_H / 2, z1 - segR / 2, mats.tileUpper);
-    addBox('rwLintel', 0.2, WALL_H - 2.4, 2.4, x0 - 0.1, 2.4 + (WALL_H - 2.4) / 2, gapZ, mats.concrete, false);
+    addBox('rwW1', 0.2, WALL_H, segL, wallX, WALL_H / 2, z0 + segL / 2, mats.tileUpper);
+    addBox('rwW2', 0.2, WALL_H, segR, wallX, WALL_H / 2, z1 - segR / 2, mats.tileUpper);
+    addBox('rwLintel', 0.2, WALL_H - 2.4, 2.4, wallX, 2.4 + (WALL_H - 2.4) / 2, gapZ, mats.concrete, false);
   } else {
     const gapZ = (z0 + z1) / 2;
     const segL = gapZ - 1.2 - z0, segR = z1 - (gapZ + 1.2);
-    addBox('rwE1', 0.2, WALL_H, segL, x1 + 0.1, WALL_H / 2, z0 + segL / 2, mats.tileUpper);
-    addBox('rwE2', 0.2, WALL_H, segR, x1 + 0.1, WALL_H / 2, z1 - segR / 2, mats.tileUpper);
-    addBox('rwLintel', 0.2, WALL_H - 2.4, 2.4, x1 + 0.1, 2.4 + (WALL_H - 2.4) / 2, gapZ, mats.concrete, false);
+    addBox('rwE1', 0.2, WALL_H, segL, wallX, WALL_H / 2, z0 + segL / 2, mats.tileUpper);
+    addBox('rwE2', 0.2, WALL_H, segR, wallX, WALL_H / 2, z1 - segR / 2, mats.tileUpper);
+    addBox('rwLintel', 0.2, WALL_H - 2.4, 2.4, wallX, 2.4 + (WALL_H - 2.4) / 2, gapZ, mats.concrete, false);
   }
 }
 
 function buildMorgue(
   scene: Scene, world: TransformNode, mats: Mats, addBox: AddBox, casters: Mesh[], ctx: RoomCtx,
 ): void {
-  roomShell(scene, world, mats, addBox, ctx, -12.6, -1.7, 8, 20, 'x1');
+  roomShell(scene, world, mats, addBox, ctx, -12.6, -1.8, 8, 20, 'x1');
 
   // parede de gavetas (fria) no fundo da sala (z=19.9)
   const bankX = -7;
@@ -297,7 +299,7 @@ function buildMorgue(
 function buildWard(
   scene: Scene, world: TransformNode, mats: Mats, addBox: AddBox, casters: Mesh[], ctx: RoomCtx,
 ): void {
-  roomShell(scene, world, mats, addBox, ctx, 1.7, 11.6, 26, 38, 'x0');
+  roomShell(scene, world, mats, addBox, ctx, 1.8, 11.6, 26, 38, 'x0');
 
   // camas do hospicio: 3 de um lado, 2 do outro, todas com tiras de contencao
   const bedDefs: Array<[number, number, number]> = [
