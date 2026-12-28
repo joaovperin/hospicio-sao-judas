@@ -1,7 +1,13 @@
-fix(release): incluir manifest.json no mapa + resolver raiz no empacotado
+fix(gameplay): sobreposicao de props, colisao de macas/cadeiras, pre-compilacao de shaders, toggle FPS
 
-- assets_map.py: inclui assets/manifest.json automaticamente (o jogo le os
-  caminhos dos assets a partir dele em runtime; sem ele dava 404)
-- electron/main.cjs: resolveRoot() tenta pasta do exe, resourcesPath e dev;
-  extraFiles copia dist/ e assets/ para fora do asar, ao lado do exe
-- validado: / -> 200, /assets/manifest.json -> 200, GLB -> 200
+- sobreposicao: applyModels agora desativa o procedural por COMPLETO (filhas
+  diretas + TransformNodes internos) ao carregar o GLB; antes so desativava
+  filhas diretas e o procedural (que cria um root interno) ficava visivel
+  por baixo do GLB -> assets "cavados" um no outro
+- colisao: ellipsoid da camera reposicionado (0.12/1.0/0.12, offset Y -0.4)
+  para cobrir ~0.22..2.22m; antes comecava em ~1.3m e o jogador passava por
+  CIMA de macas (~0.9m) e cadeiras
+- stutter ao andar: pre-compila shaders (Material.forceCompilationAsync por
+  mesh) + warmup de render em 5 pontos do mapa durante o loading, com timeout
+  de seguranca; elimina a compilacao sob demanda ao comecar a andar
+- menu: botao FPS para alternar 60 <-> LIVRE (engine.setTargetFrameRate)

@@ -40,6 +40,8 @@ export class Game {
   private fpsFrames = 0;
   private canvas: HTMLCanvasElement;
   private engineOverride: Engine | null;
+  // limitacao de framerate: 60 (padrao) ou 0 (sem limite). Toggle no menu.
+  private fpsCap = 60;
 
   constructor(canvas: HTMLCanvasElement, webgpu = true, engineOverride?: Engine) {
     this.canvas = canvas;
@@ -95,6 +97,8 @@ export class Game {
       this.engine.runRenderLoop(() => {
         if (this.scene.activeCamera) this.scene.render();
       });
+      // aplica a limitacao de framerate inicial (60 por padrao)
+      this.applyFpsCap();
       window.addEventListener('resize', () => this.engine.resize());
       // diagnostico (util para depurar no navegador via console)
       (window as unknown as Record<string, unknown>).__game = this;
@@ -135,7 +139,7 @@ export class Game {
 
   /** Aplica os assets gerados pelo ComfyUI; cada um com fallback procedural. */
   private async loadGeneratedAssets(): Promise<void> {
-    const steps = 7;
+    const steps = 8;
     const next = (label: string) => {
       this.loadStep++;
       this.showLoading(this.loadStep / steps, label);
@@ -149,7 +153,60 @@ export class Game {
     await this.applyModels(manifest);
     next('som...');
     this.audio.loadFiles(manifest);
+    // pre-compila os shaders (PBR, sombras, pos-processamento) para nao travar
+    // ao comecar a andar. Sem isso a primeira vez que cada material/luz aparece
+    // ha um stutter de compilacao.
+    next('compilando shaders...');
+    await this.precompileShaders();
     this.hideLoading();
+  }
+
+  /**
+   * Forca a compilacao de todos os shaders/material antes de comecar a jogar.
+   * Compila cada material (via forceCompilationAsync com uma mesh que o usa)
+   * e renderiza alguns frames com a camera em pontos-chave para que cada
+   * material e configuracao de luz sejam compilados, eliminando o stutter ao
+   * andar. Sem isso a primeira vez que cada material aparece ha um stutter.
+   */
+  private async precompileShaders(): Promise<void> {
+    const scene = this.scene;
+    // 1) compila cada material com uma mesh que ele usa (se houver)
+    for (const mesh of scene.meshes) {
+      if (!mesh.material || mesh.getTotalVertices() === 0) continue;
+      try {
+        // forceCompilationAsync e um metodo de Material; tipamos via any
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await (mesh.material as any).forceCompilationAsync(mesh);
+      } catch {
+        // material pode nao suportar; segue
+      }
+    }
+    // 2) renderiza alguns frames com a camera em pontos do mapa para garantir
+    //    que luzes/pipelines/sombras sejam compilados nas configuracoes que
+    //    vao aparecer durante o jogo
+    const cam = this.camera;
+    const savedPos = cam.position.clone();
+    const spots = [
+      new Vector3(0, 1.62, 2), new Vector3(0, 1.62, 14), new Vector3(-7, 1.62, 13),
+      new Vector3(6, 1.62, 32), new Vector3(0, 1.62, 40),
+    ];
+    for (const p of spots) {
+      cam.position.copyFrom(p);
+      // espera um frame real (para compilar) com timeout de seguranca: se o
+      // render loop nao disparar (cena nao pronta), nao trava o loading
+      await new Promise<void>(resolve => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          scene.onAfterRenderObservable.remove(obs);
+          resolve();
+        };
+        const obs = scene.onAfterRenderObservable.addOnce(finish);
+        setTimeout(finish, 250);
+      });
+    }
+    cam.position.copyFrom(savedPos);
   }
 
   private applyAssetTextures(manifest: Record<string, string> | null): void {
@@ -310,11 +367,21 @@ export class Game {
         }
       }
       if (res.collider) world.colliders.push(res.collider);
-      // desativa o procedural (mantem como fallback: reativar = setEnabled(true))
+      // desativa o procedural por completo (mantem como fallback: reativar =
+      // setEnabled(true)). O procedural cria um TransformNode interno ('root')
+      // com as meshes dentro, entao desativamos TODOS os descendentes que nao
+      // sao do container _glb (filhas diretas do node que nao sejam o glb).
       const glbContainer = scene.transformNodes.find(n => n.name === t.nodeId + '_glb');
       if (glbContainer) {
+        // desativa o procedural: tudo que eh filho direto do node e NAO o container glb
         for (const child of node.getChildMeshes()) {
           if (child.parent === node) child.setEnabled(false);
+        }
+        // desativa tambem os TransformNodes internos do procedural (root etc.)
+        for (const child of node.getChildren()) {
+          if (child !== glbContainer && child instanceof TransformNode) {
+            child.setEnabled(false);
+          }
         }
       }
     }
@@ -335,12 +402,13 @@ export class Game {
     cam.angularSensibility = 2200;
     cam.checkCollisions = true;
     cam.applyGravity = false; // altura fixa em 1.62; colisão so horizontal
-    // ellipsoid X/Z deve ser bem menor que a metade da espessura dos
-    // colisores (paredes: 0.25); com 0.35 o camera encaixava DENTRO da
-    // parede e atravessava sem colisao. Offset centraliza o corpo na altura
-    // da camera (1.62): metades de 0.8 cobrem 0.82..2.42.
-    cam.ellipsoid = new Vector3(0.08, 0.8, 0.08);
-    cam.ellipsoidOffset = new Vector3(0, 0.5, 0);
+    // Ellipsoid da camera: corpo do jogador para colisao. Precisa cobrir do
+    // quase-chao ate acima da camera (1.62) para nao passar por cima de macas
+    // (~0.9m) e cadeiras (~0.9m). X/Z pequenos (0.12) para nao encaixar em
+    // paredes finas (0.25); Y=1.0 com offset levemente para baixo cobre
+    // ~0.1 a ~2.1 (passa por baixo de macas/cadeiras e nao atravessa parede).
+    cam.ellipsoid = new Vector3(0.12, 1.0, 0.12);
+    cam.ellipsoidOffset = new Vector3(0, -0.4, 0);
     cam.attachControl(this.canvas, true);
     // remove inputs de teclado padrao; controlamos no nosso loop
     cam.inputs.removeByType('FreeCameraKeyboardMoveInput');
@@ -475,6 +543,25 @@ export class Game {
       const d = parseFloat(btn.dataset.d || '0');
       this.audio.setVolume(this.audio.currentVolume() + d);
     });
+    this.setupFpsToggle(wrap);
+  }
+
+  /** Botao para alternar 60 FPS <-> sem limite (para ver ate onde vai). */
+  private setupFpsToggle(anchor: HTMLElement): void {
+    const btn = document.createElement('button');
+    btn.className = 'vbtn';
+    btn.id = 'fpsToggle';
+    const updateLabel = () => {
+      btn.textContent = this.fpsCap > 0 ? `FPS: ${this.fpsCap}` : 'FPS: LIVRE';
+    };
+    updateLabel();
+    btn.addEventListener('click', e => {
+      e.stopPropagation(); // nao inicia o jogo
+      this.fpsCap = this.fpsCap > 0 ? 0 : 60;
+      this.applyFpsCap();
+      updateLabel();
+    });
+    anchor.after(btn);
   }
 
   private begin(): void {
@@ -485,6 +572,20 @@ export class Game {
       this.scene.onBeforeRenderObservable.add(() => this.update());
     }
     this.canvas.requestPointerLock();
+  }
+
+  /** Limita (ou nao) o framerate do render. 60 = padrao; 0 = sem limite. */
+  private applyFpsCap(): void {
+    try {
+      if (this.fpsCap > 0) {
+        this.engine.setTargetFrameRate(this.fpsCap);
+      } else {
+        // 0 = sem restricao: usa o refresh do monitor (vsync) sem cap artificial
+        this.engine.setTargetFrameRate(0);
+      }
+    } catch (e) {
+      console.warn('[fps] setTargetFrameRate falhou:', e);
+    }
   }
 
   private toggleFlashlight(): void {
