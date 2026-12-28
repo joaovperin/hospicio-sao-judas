@@ -1,5 +1,21 @@
-import { WebGPUEngine } from '@babylonjs/core';
 import { Game } from './game';
+
+// Probe REAL de WebGPU: alguns navegadores (ex: Firefox) tem navigator.gpu
+// mas falham na criacao do device/engine da Babylon. Testamos adapter + device
+// de verdade antes de decidir qual engine usar.
+async function webgpuUsable(): Promise<boolean> {
+  const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
+  if (!gpu) return false;
+  try {
+    const adapter = await gpu.requestAdapter();
+    if (!adapter) return false;
+    const device = await adapter.requestDevice();
+    device.destroy?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function showError(detail: string): void {
   const menu = document.getElementById('menu')!;
@@ -15,17 +31,18 @@ function showError(detail: string): void {
 async function boot(): Promise<void> {
   const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 
-  // 1) tenta WebGPU
-  try {
-    const supported = await WebGPUEngine.IsSupportedAsync;
-    if (supported) {
+  // 1) WebGPU de verdade (probe de adapter+device evita erros em navegadores
+  //    que expõem navigator.gpu mas nao suportam a engine da Babylon)
+  if (await webgpuUsable()) {
+    try {
       const game = new Game(canvas, true);
       await game.init();
-      return; // sucesso
+      return; // sucesso com WebGPU
+    } catch (e) {
+      console.info('Engine WebGPU da Babylon falhou; usando WebGL2. Motivo:', e);
     }
-    console.warn('WebGPU nao disponivel neste navegador; usando fallback WebGL2.');
-  } catch (e) {
-    console.warn('Falha ao iniciar WebGPU, tentando fallback WebGL2:', e);
+  } else {
+    console.info('WebGPU nao disponivel; usando WebGL2.');
   }
 
   // 2) fallback WebGL2

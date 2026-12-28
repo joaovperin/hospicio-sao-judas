@@ -47,7 +47,10 @@ export function buildMaterials(scene: Scene): Mats {
     m.roughness = rough;
     m.metallic = metal;
     m.environmentIntensity = 0.25;
-    m.maxSimultaneousLights = 6;
+    // importante: a lanterna e criada DEPOIS das luzes do cenario; se o limite
+    // for menor que o total de luzes, o shader descarta a lanterna e ela
+    // nunca ilumina nada.
+    m.maxSimultaneousLights = 16;
     if (!albedo) m.albedoColor = new Color3(0.5, 0.5, 0.5);
     return m;
   };
