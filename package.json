@@ -18,7 +18,8 @@
     "test": "vitest run",
     "electron": "electron .",
     "release": "python tools/build.py",
-    "release:zip": "python tools/build.py --zip"
+    "release:zip": "python tools/build.py --zip",
+    "release:all": "npm run release:zip && npm run build:itch -- --require-optimized"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",

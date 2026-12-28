@@ -55,6 +55,7 @@ com Node.js/npm instalados:
 npm ci
 npm run release        # bump de patch + validações + build + empacota
 npm run release:zip    # idem + ZIP do diretório empacotado
+npm run release:all    # exe + ZIP Electron + ZIP HTML5 do itch.io
 ```
 
 Ou diretamente:
@@ -73,7 +74,9 @@ Saída em `release/`:
 Distribua o arquivo `*-portable.exe`. Ele pode ser copiado para outra máquina
 Windows; quem joga não precisa instalar Node.js. Para distribuir a pasta
 compactada, use `npm run release:zip` e entregue o ZIP gerado em `release/`.
-Não distribua `release/stage/`, que é temporário de build.
+Para gerar também o ZIP do itch.io na mesma execução, use `npm run release:all`.
+Esse comando faz o bump de versão uma vez no release Electron e usa a mesma
+versão no ZIP HTML5. Não distribua `release/stage/`, que é temporário de build.
 
 O `electron/main.cjs` sobe um servidor estático embutido em
 `http://127.0.0.1:8765` e abre o jogo numa janela — então funciona sem
