@@ -221,35 +221,42 @@
       "tipo": "model",
       "arquivo": "assets/models/gore_body.glb",
       "status": "ok",
-      "tamanho": 9079060
+      "tamanho": 9279956
     },
     {
       "id": "gore_head",
       "tipo": "model",
       "arquivo": "assets/models/gore_head.glb",
       "status": "ok",
-      "tamanho": 7750172
+      "tamanho": 9497052
     },
     {
       "id": "gore_arm",
       "tipo": "model",
       "arquivo": "assets/models/gore_arm.glb",
       "status": "ok",
-      "tamanho": 8352500
+      "tamanho": 10104128
     },
     {
       "id": "gore_leg",
       "tipo": "model",
       "arquivo": "assets/models/gore_leg.glb",
       "status": "ok",
-      "tamanho": 7570184
+      "tamanho": 9389236
     },
     {
       "id": "gore_torso",
       "tipo": "model",
       "arquivo": "assets/models/gore_torso.glb",
       "status": "ok",
-      "tamanho": 8602804
+      "tamanho": 9567464
+    },
+    {
+      "id": "gore_guts",
+      "tipo": "model",
+      "arquivo": "assets/models/gore_guts.glb",
+      "status": "ok",
+      "tamanho": 9618956
     }
   ]
 }

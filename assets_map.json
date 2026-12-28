@@ -197,38 +197,44 @@
     "assets/models/gore_body.glb": {
       "id": "gore_body",
       "tipo": "model",
-      "bytes": 9079060,
-      "sha256": "fbc6c869fa456f836db1edc3886e55ddb37bb4a7dce61562ef31150f36d33431"
+      "bytes": 9279956,
+      "sha256": "0e489652c5caa1a0634c22a51984252a5378609cea73541eb9dffcaca19a31d0"
     },
     "assets/models/gore_head.glb": {
       "id": "gore_head",
       "tipo": "model",
-      "bytes": 7750172,
-      "sha256": "a65d95b72d8178bd638399f3120d6435591c06ab5e02b1cbb4e68e133e60746d"
+      "bytes": 9497052,
+      "sha256": "d154df6f942f42e8d9e797a2393f2e8172e5d92638a2f9894fc689c109f758b3"
     },
     "assets/models/gore_arm.glb": {
       "id": "gore_arm",
       "tipo": "model",
-      "bytes": 8352500,
-      "sha256": "45105ecb07bbcb8b959b7209aedf5b4b0cacf000e4491b884e30c208da396b7b"
+      "bytes": 10104128,
+      "sha256": "1b3126a6d1341ed7205c51dd6905c1fad30cb41b139c1a9e74a110ac862ac65b"
     },
     "assets/models/gore_leg.glb": {
       "id": "gore_leg",
       "tipo": "model",
-      "bytes": 7570184,
-      "sha256": "dafc81d4285558fc4a3ddf905e41185f5046bd07d6b2a3880ac364ffb719f353"
+      "bytes": 9389236,
+      "sha256": "03763f5416ba5fdd603b8b5d932a8321c2b5a01b799815f998c090893a512a2d"
     },
     "assets/models/gore_torso.glb": {
       "id": "gore_torso",
       "tipo": "model",
-      "bytes": 8602804,
-      "sha256": "d10c44a6dded4906ba7c527b664094406b4ba498da2e180cfd5b16b2fca62ed8"
+      "bytes": 9567464,
+      "sha256": "16eabf6dd0a1bbbef83c1d90a7e0f34aa539143a38c6a7898911a5abf7e3234d"
+    },
+    "assets/models/gore_guts.glb": {
+      "id": "gore_guts",
+      "tipo": "model",
+      "bytes": 9618956,
+      "sha256": "5f2a12f77b8edd63a9d54a77d6604d8c103a5411e85470cab632c3eeb45e9b0b"
     },
     "assets/manifest.json": {
       "id": "_manifest",
       "tipo": "meta",
-      "bytes": 5925,
-      "sha256": "46a46fe6f45d2b0f329f0d84f6e23a4ae800c47b85cf5035f80987d2e9bae3ff"
+      "bytes": 6089,
+      "sha256": "243ed778d7f950d5ce0ba5741a0cc0f8aae3729ec1185dbe64aabf10f15a8473"
     }
   }
 }

@@ -212,30 +212,36 @@
     "id": "gore_body",
     "tipo": "model",
     "destino": "gore_body.glb",
-    "prompt_imagem": "single corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, whole body lying flat, arms at sides, bloody wound on torso, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, horror"
+    "prompt_imagem": "single corpse of a 1970s hospital patient, pale gray skin, cadaver, whole body lying flat, arms at sides, torn white linen hospital gown heavily soaked with dark red blood, fresh blood stains dripping, wet fabric, bloody wound on torso with blood running down, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, horror"
   },
   {
     "id": "gore_head",
     "tipo": "model",
     "destino": "gore_head.glb",
-    "prompt_imagem": "single severed human head, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, closed eyes, neck cut with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+    "prompt_imagem": "single severed human head, corpse of a 1970s hospital patient, pale gray skin, cadaver, closed eyes, matted hair with dried blood, neck cut dripping with blood, {GOWN} collar visible, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
   },
   {
     "id": "gore_arm",
     "tipo": "model",
     "destino": "gore_arm.glb",
-    "prompt_imagem": "single severed human arm, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, sleeve of linen gown on the shoulder, cut edge with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+    "prompt_imagem": "single severed human arm, corpse of a 1970s hospital patient, pale gray skin, cadaver, torn white linen hospital gown heavily soaked with dark red blood, fresh blood stains dripping, wet fabric sleeve covering the shoulder, cut edge dripping with blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
   },
   {
     "id": "gore_leg",
     "tipo": "model",
     "destino": "gore_leg.glb",
-    "prompt_imagem": "single severed human leg, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, trouser leg of gray hospital pants, cut edge with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+    "prompt_imagem": "single severed human leg, corpse of a 1970s hospital patient, pale gray skin, cadaver, gray hospital trouser leg stained and soaked with blood, cut edge dripping with blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
   },
   {
     "id": "gore_torso",
     "tipo": "model",
     "destino": "gore_torso.glb",
-    "prompt_imagem": "single human torso without head and limbs, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, open bloody chest cavity with stylized organs, cut edges with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+    "prompt_imagem": "single human torso without head and limbs, corpse of a 1970s hospital patient, pale gray skin, cadaver, torn white linen hospital gown heavily soaked with dark red blood, fresh blood stains dripping, wet fabric, open bloody chest cavity with stylized organs, cut edges dripping with blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+  },
+  {
+    "id": "gore_guts",
+    "tipo": "model",
+    "destino": "gore_guts.glb",
+    "prompt_imagem": "single clump of stylized human intestines and organs, dark red wet viscera, glistening, horror prop, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic"
   }
 ]

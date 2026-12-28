@@ -82,31 +82,35 @@ const FLOOR_DROPS: Array<[number, number, number, GoreLevel, 'necropsia' | 'quar
 ];
 
 // membros espalhados (no chao): [modelo, x, z, ry, nivel_minimo, escala_alvo_m]
-// Escalas: membro alongado (braco/perna ~0.7-0.85 m; tronco ~0.6 m; cabeca
-// ~0.24 m). Os GLBs saem EM PE (maior dimensao em Y): placeModel gira -90 em X
-// (faceUp) para deitar, e aqui cada um recebe rotacao extra para o deitado nao
-// ficar sempre apontado para o mesmo lado.
+// Escalas calibradas CONTRA o corpo inteiro na maca (gore_body, ~1.7 m de
+// comprimento): o tronco avulso tem ~metade do torso do corpo (~0.55-0.6 m),
+// braco/perna ~0.6-0.7 m, cabeca ~0.3 m. Os GLBs saem EM PE (maior dimensao
+// em Y): placeModel gira -90 em X (faceUp) para deitar; a rotacao Y do node
+// espalha a direcao do deitado pelo chao.
 const LIMB_SPOTS: Array<[string, number, number, number, GoreLevel, number]> = [
-  ['gore_arm', -4.0, 10.6, 0.8, 'SMALL', 0.72],
-  ['gore_leg', 8.9, 28.4, 2.1, 'SMALL', 0.85],
-  ['gore_arm', 3.0, 35.8, -1.2, 'MEDIUM', 0.72],
-  ['gore_leg', -10.8, 17.2, 0.3, 'MEDIUM', 0.85],
-  ['gore_head', 6.0, 27.2, 1.9, 'MEDIUM', 0.24],
-  ['gore_arm', -9.2, 11.8, 2.6, 'FULL', 0.72],
-  ['gore_leg', 2.8, 32.6, -0.6, 'FULL', 0.85],
+  ['gore_arm', -4.0, 10.6, 0.8, 'SMALL', 0.62],
+  ['gore_leg', 8.9, 28.4, 2.1, 'SMALL', 0.68],
+  ['gore_arm', 3.0, 35.8, -1.2, 'MEDIUM', 0.62],
+  ['gore_leg', -10.8, 17.2, 0.3, 'MEDIUM', 0.68],
+  ['gore_head', 6.0, 27.2, 1.9, 'MEDIUM', 0.3],
+  ['gore_arm', -9.2, 11.8, 2.6, 'FULL', 0.62],
+  ['gore_leg', 2.8, 32.6, -0.6, 'FULL', 0.68],
   // tronco caido perto da mesa de autofia (medium) e no quarto (full)
-  ['gore_torso', -5.2, 11.9, 1.4, 'MEDIUM', 0.6],
-  ['gore_torso', 9.4, 33.2, -2.4, 'FULL', 0.6],
+  ['gore_torso', -5.2, 11.9, 1.4, 'MEDIUM', 0.55],
+  ['gore_torso', 9.4, 33.2, -2.4, 'FULL', 0.55],
   // FULL: um corpo DESPEDACADO espalhado em cada quarto (todos os membros)
   // necropsia
-  ['gore_head', -8.4, 12.6, 0.5, 'FULL', 0.24],
-  ['gore_arm', -6.4, 15.4, -1.9, 'FULL', 0.72],
-  ['gore_leg', -11.2, 11.2, 1.1, 'FULL', 0.85],
+  ['gore_head', -8.4, 12.6, 0.5, 'FULL', 0.3],
+  ['gore_arm', -6.4, 15.4, -1.9, 'FULL', 0.62],
+  ['gore_leg', -11.2, 11.2, 1.1, 'FULL', 0.68],
   // quarto do hospicio
-  ['gore_head', 4.4, 33.4, -0.8, 'FULL', 0.24],
-  ['gore_arm', 8.2, 27.6, 2.9, 'FULL', 0.72],
-  ['gore_leg', 4.9, 36.9, 0.2, 'FULL', 0.85],
-  ['gore_torso', 10.2, 31.4, -1.6, 'FULL', 0.6],
+  ['gore_head', 4.4, 33.4, -0.8, 'FULL', 0.3],
+  ['gore_arm', 8.2, 27.6, 2.9, 'FULL', 0.62],
+  ['gore_leg', 4.9, 36.9, 0.2, 'FULL', 0.68],
+  ['gore_torso', 10.2, 31.4, -1.6, 'FULL', 0.55],
+  // FULL: viscera solta no chao (necropsia e quarto)
+  ['gore_guts', -7.8, 14.2, 1.2, 'FULL', 0.5],
+  ['gore_guts', 5.8, 30.4, -0.9, 'FULL', 0.5],
 ];
 
 const LEVEL_RANK: Record<GoreLevel, number> = { NO: 0, SMALL: 1, MEDIUM: 2, FULL: 3 };
@@ -264,13 +268,19 @@ export async function placeGore(
         manifest,
       );
       if (!res) { node.dispose(); continue; }
-      // faceUp deita o membro (Y -> Z). Gira um pouco em Z para o deitado
-      // nao ficar sempre alinhado ao mesmo eixo (naturalidade).
-      const glb = node.getChildTransformNodes().find(t => t.name.endsWith('_glb'));
-      if (glb) glb.rotation.z = (Math.random() - 0.5) * 0.5;
+      // faceUp deita o membro (Y -> Z). A direcao do deitado vem da rotacao Y
+      // do node (ry em LIMB_SPOTS); um giro Z leve da variedade.
       for (const m of res.meshes) {
         if (m instanceof Mesh) meshes.push(m);
       }
+      // poça de sangue sob o membro (deitado sangra embaixo)
+      const pool = MeshBuilder.CreateGround('gorePool' + i, { width: scale * 2.2, height: scale * 2.2 }, scene);
+      pool.position.set(x, 0.013, z);
+      pool.rotation.y = ry;
+      pool.material = dropMat;
+      pool.isPickable = false;
+      pool.parent = root;
+      decals.push(pool);
     } catch {
       node.dispose();
     }
@@ -300,6 +310,18 @@ export async function placeGore(
           if (glb) glb.position.y += 0.92;
           for (const m of res.meshes) {
             if (m instanceof Mesh) meshes.push(m);
+          }
+          // sangue escorrendo da maca: poças grandes sob o corpo
+          for (const [pi, px, pz, pr] of [
+            [0, -11.6, 9.6, 1.3], [1, -11.6, 10.8, 1.0], [2, -10.9, 10.2, 0.7],
+          ] as Array<[number, number, number, number]>) {
+            const pool = MeshBuilder.CreateGround('goreBodyPool' + pi, { width: pr * 2, height: pr * 2 }, scene);
+            pool.position.set(px, 0.013, pz);
+            pool.rotation.y = Math.random() * Math.PI;
+            pool.material = dropMat;
+            pool.isPickable = false;
+            pool.parent = root;
+            decals.push(pool);
           }
         }
       } catch { /* skip */ }
