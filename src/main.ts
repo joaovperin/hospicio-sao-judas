@@ -1,5 +1,10 @@
 import { Game } from './game';
 import { diagnose } from './diagnostics';
+import { initLogger, logInfo, logDebug, isElectron } from './logger';
+
+// logger central (gudangjs): config antes de tudo
+initLogger();
+logInfo('ambiente:', isElectron() ? 'electron (exe)' : 'browser', '| nivel de log configurado');
 
 // ---------------------------------------------------------------------------
 // Patch: WEBGL_debug_renderer_info esta DEPRECEADO no Firefox (warning no

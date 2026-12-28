@@ -4,6 +4,8 @@
 // aleatorio, rangido ocasional de porta, batida cardiaca distante.
 // ---------------------------------------------------------------------------
 
+import { logInfo, logDebug } from './logger';
+
 export class HorrorAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -192,6 +194,44 @@ export class HorrorAudio {
     return this.musicBuffer !== null;
   }
 
+  /** Existe sintese de fallback para este som? (usado no painel de teste) */
+  hasFallback(id: string): boolean {
+    return id === 'drip' || id === 'door'; // os unicos com sintese dedicada
+  }
+
+  /**
+   * TESTE (painel do menu): toca UM som especifico, original (mp3) ou
+   * fallback (sintetizado). Loga cada disparo.
+   */
+  playTestSound(id: string, kind: 'original' | 'fallback'): void {
+    if (!this.ctx || !this.master) return;
+    if (kind === 'original') {
+      if (id === 'music') {
+        if (this.musicBuffer) {
+          if (!this.musicSource) this.playMusic();
+          else { // reinicia a trilha para o teste
+            this.musicSource.stop();
+            this.musicSource = null;
+            this.playMusic();
+          }
+          logInfo('som: trilha original (loop)');
+        }
+        return;
+      }
+      const buf = this.sfx[id];
+      if (buf) {
+        this.playSfx(id, undefined, 0.9);
+        logInfo(`som: ${id} original (${buf.duration.toFixed(1)}s)`);
+      }
+      return;
+    }
+    // fallback sintetizado
+    if (id === 'drip') { this.drip(); logInfo('som: drip (fallback sintetizado)'); }
+    else if (id === 'door') { this.creak(); logInfo('som: door (fallback sintetizado)'); }
+    else if (id === 'hum') { this.electricalHum(); logInfo('som: hum (fallback sintetizado)'); }
+    else if (id === 'wind') { this.wind(); logInfo('som: wind (fallback sintetizado)'); }
+  }
+
   /**
    * TESTE (dev): toca um SFX gerado por vez, com pausa entre eles, para o
    * usuario ouvir cada um. Se nao houver buffer, avisa no console.
@@ -247,10 +287,11 @@ export class HorrorAudio {
     const buf = this.sfx[name];
     if (!buf) {
       // fallback: sintetizes existentes
-      if (name === 'drip') this.drip();
-      else if (name === 'door') this.creak();
+      if (name === 'drip') { this.drip(); logDebug('som: drip (fallback sintetizado)'); }
+      else if (name === 'door') { this.creak(); logDebug('som: door (fallback sintetizado)'); }
       return;
     }
+    logDebug(`som: ${name} original`);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const g = ctx.createGain();

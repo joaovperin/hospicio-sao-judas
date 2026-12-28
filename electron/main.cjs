@@ -2,10 +2,33 @@
 // Electron main: sobe um servidor estatico embutido (dist/ + assets/) e
 // abre o jogo em um BrowserWindow. Sem servidor externo, sem file://.
 // ---------------------------------------------------------------------------
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+
+// Pasta de logs: MESMA pasta do executavel (portable: o proprio exe).
+// Rotaciona por dia: hospicio-YYYY-MM-DD.log. O renderer (jogo) escreve
+// via IPC (contextIsolation: nodeIntegration fica false).
+const LOG_DIR = path.dirname(process.execPath);
+function logFilePath() {
+  const d = new Date();
+  const day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  return path.join(LOG_DIR, 'logs', `hospicio-${day}.log`);
+}
+ipcMain.handle('log-write', (_e, line) => {
+  try {
+    fs.mkdirSync(path.dirname(logFilePath()), { recursive: true });
+    fs.appendFileSync(logFilePath(), String(line) + '\n', 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+});
+ipcMain.handle('log-dir', () => {
+  try { fs.mkdirSync(path.dirname(logFilePath()), { recursive: true }); } catch { /* ignora */ }
+  return path.dirname(logFilePath());
+});
 
 // Raiz dos arquivos servidos (dist/ + assets/). Em producao o electron-builder
 // copia dist/ e assets/ para FORA do asar, ao lado do exe (process.resourcesPath
@@ -93,6 +116,7 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: preloadPath(),
     },
   });
   win.loadURL('http://127.0.0.1:8765/');
@@ -100,6 +124,11 @@ function createWindow() {
     // F11 alterna tela cheia; F5 recarrega
     if (input.key === 'F11') win.setFullScreen(!win.isFullScreen());
   });
+}
+
+// preload: bridge IPC minimo para o renderer (logging em arquivo)
+function preloadPath() {
+  return path.join(__dirname, 'preload.cjs');
 }
 
 app.whenReady().then(() => {
