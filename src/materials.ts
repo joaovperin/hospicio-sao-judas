@@ -47,10 +47,10 @@ export function buildMaterials(scene: Scene): Mats {
     m.roughness = rough;
     m.metallic = metal;
     m.environmentIntensity = 0.25;
-    // importante: a lanterna e criada DEPOIS das luzes do cenario; se o limite
-    // for menor que o total de luzes, o shader descarta a lanterna e ela
-    // nunca ilumina nada.
-    m.maxSimultaneousLights = 16;
+    // importante: total de luzes da cena e ~6 (lanterna, hemisferica, 3 de ponto).
+    // Com limites altos o shader PBR excede o maximo de uniforms do fragment
+    // shader em drivers WebGL2 e entra em loop de recompile.
+    m.maxSimultaneousLights = 6;
     if (!albedo) m.albedoColor = new Color3(0.5, 0.5, 0.5);
     return m;
   };

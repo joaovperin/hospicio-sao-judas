@@ -137,7 +137,9 @@ export function buildWorld(scene: Scene): WorldResult {
     node.position.set(0, WALL_H - 0.04, z);
     const { tube } = fluorescentFixture(scene, mats, node, 1.2);
     fluorescentTubes.push(tube);
-    if (i % 2 === 0 || i === fixtureZ.length - 1) {
+    if (i % 4 === 0) {
+      // poucas luzes de ponto: o shader PBR tem limite de uniforms e drivers
+      // WebGL2 reclamam com muitas. O resto do corredor e iluminado pela lanterna.
       const l = new PointLight('fixL' + i, new Vector3(0, WALL_H - 0.3, z), scene);
       l.falloffType = Light.FALLOFF_STANDARD;
       l.diffuse = new Color3(0.75, 0.85, 0.7);
@@ -147,7 +149,7 @@ export function buildWorld(scene: Scene): WorldResult {
     }
   });
 
-  // luz de emergencia vermelha: necropsia e fim do corredor
+  // luz de emergencia vermelha: so uma, no necropsio (menos luzes = shader mais leve)
   const emN = new TransformNode('emN', scene);
   emN.parent = world;
   emN.position.set(-1.62, 2.6, 14.4);
@@ -158,17 +160,6 @@ export function buildWorld(scene: Scene): WorldResult {
   emNL.diffuse = new Color3(1, 0.08, 0.06);
   emNL.range = 8;
   emergencyLights.push(emNL);
-
-  const emE = new TransformNode('emE', scene);
-  emE.parent = world;
-  emE.position.set(1.62, 2.6, 41);
-  const bulbE = emergencyLight(scene, mats, emE);
-  emergencyBulbs.push(bulbE);
-  const emEL = new PointLight('emEL', new Vector3(1.0, 2.4, 41), scene);
-  emEL.falloffType = Light.FALLOFF_STANDARD;
-  emEL.diffuse = new Color3(1, 0.08, 0.06);
-  emEL.range = 9;
-  emergencyLights.push(emEL);
 
   return { colliders, casters, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, flickerRoot: world };
 }
@@ -287,17 +278,11 @@ function buildMorgue(
   // pia de autofia
   addBox('sink', 0.7, 0.9, 0.55, -2.6, 0.45, 18.9, mats.steel, true, true);
 
-  // luminaria com defeito (so uma luz na sala)
+  // luminaria com defeito (so tubo emissivo; a sala e iluminada pela lanterna)
   const fix = new TransformNode('morgueFix', scene);
   fix.parent = world; fix.position.set(-7, WALL_H - 0.04, 13);
   const { tube } = fluorescentFixture(scene, mats, fix, 1.4);
   ctx.fluorescentTubes.push(tube);
-  const l = new PointLight('morgueL', new Vector3(-7, WALL_H - 0.3, 13), scene);
-  l.falloffType = Light.FALLOFF_STANDARD;
-  l.diffuse = new Color3(0.7, 0.8, 0.66);
-  l.intensity = 7;
-  l.range = 14;
-  ctx.fluorescentLights.push(l);
 }
 
 function buildWard(
@@ -369,12 +354,6 @@ function buildWard(
   fix.parent = world; fix.position.set(6.6, WALL_H - 0.04, 32);
   const { tube } = fluorescentFixture(scene, mats, fix, 1.4);
   ctx.fluorescentTubes.push(tube);
-  const l = new PointLight('wardL', new Vector3(6.6, WALL_H - 0.3, 32), scene);
-  l.falloffType = Light.FALLOFF_STANDARD;
-  l.diffuse = new Color3(0.72, 0.8, 0.68);
-  l.intensity = 6;
-  l.range = 13;
-  ctx.fluorescentLights.push(l);
 }
 
 function rand(a: number, b: number): number { return a + Math.random() * (b - a); }

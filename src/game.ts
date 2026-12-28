@@ -97,8 +97,16 @@ export class Game {
     scene.activeCamera = cam;
     this.camera = cam;
 
-    // --- cenario ----------------------------------------------------------------
-    this.world = buildWorld(scene);
+    // --- lanterna com sombra -----------------------------------------------------
+    // criada ANTES do cenario para ficar entre as primeiras luzes da cena:
+    // o shader PBR so inclui as N primeiras (maxSimultaneousLights) e o
+    // maximo de uniforms do fragment shader limita quantas cabem.
+    const fl = new SpotLight('flashlight', new Vector3(0.12, -0.12, 0), new Vector3(0, 0, 1), Math.PI / 3.4, 12, scene);
+    fl.falloffType = Light.FALLOFF_STANDARD; // sem queda fisica; intensidade classica funciona
+    fl.intensity = 30;
+    fl.diffuse = new Color3(1, 0.96, 0.88);
+    fl.range = 26;
+    fl.parent = cam;
 
     // ambiente minimo quase negro
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
@@ -106,13 +114,9 @@ export class Game {
     hemi.diffuse = new Color3(0.35, 0.38, 0.42);
     hemi.groundColor = new Color3(0.08, 0.07, 0.06);
 
-    // --- lanterna com sombra -----------------------------------------------------
-    const fl = new SpotLight('flashlight', new Vector3(0.12, -0.12, 0), new Vector3(0, 0, 1), Math.PI / 3.4, 12, scene);
-    fl.falloffType = Light.FALLOFF_STANDARD; // sem queda fisica; intensidade classica funciona
-    fl.intensity = 30;
-    fl.diffuse = new Color3(1, 0.96, 0.88);
-    fl.range = 26;
-    fl.parent = cam;
+    // --- cenario (luzes criadas depois da lanterna, indices altos) --------------
+    this.world = buildWorld(scene);
+
     // sombra suave da lanterna (blur exponential, barato o suficiente para 120fps)
     const flShadow = new ShadowGenerator(1024, fl);
     flShadow.useBlurExponentialShadowMap = true;
