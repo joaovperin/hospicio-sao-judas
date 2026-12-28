@@ -83,7 +83,7 @@ export class Game {
     cam.inertia = 0.55;
     cam.angularSensibility = 2200;
     cam.checkCollisions = true;
-    cam.applyGravity = true;
+    cam.applyGravity = false; // altura fixa em 1.62; colisão so horizontal
     cam.ellipsoid = new Vector3(0.35, 0.8, 0.35);
     cam.attachControl(this.canvas, true);
     // remove inputs de teclado padrao; controlamos no nosso loop
@@ -92,7 +92,7 @@ export class Game {
     this.camera = cam;
 
     // --- cenario ----------------------------------------------------------------
-    this.world = buildWorld(scene, this.engine);
+    this.world = buildWorld(scene);
 
     // ambiente minimo quase negro
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
@@ -107,14 +107,12 @@ export class Game {
     fl.range = 26;
     fl.parent = cam;
     // sombra suave da lanterna (blur exponential, barato o suficiente para 120fps)
-    const sg = this.world.shadowCasters;
     const flShadow = new ShadowGenerator(1024, fl);
     flShadow.useBlurExponentialShadowMap = true;
     flShadow.blurKernel = 16;
     flShadow.setDarkness(0.35);
     flShadow.bias = 0.0008;
-    const worldCasters = sg.getShadowMap()?.renderList ?? [];
-    for (const m of worldCasters) flShadow.addShadowCaster(m, false);
+    for (const m of this.world.casters) flShadow.addShadowCaster(m, false);
     this.flashlight = fl;
     this.flashlightOn = true;
 
@@ -213,6 +211,8 @@ export class Game {
     if (move.lengthSquared() > 0 && document.pointerLockElement === this.canvas) {
       const bob = Math.sin(this.clock * (sprint ? 13 : 8)) * (sprint ? 0.02 : 0.012);
       cam.position.y = 1.62 + bob;
+    } else {
+      cam.position.y += (1.62 - cam.position.y) * 0.2;
     }
 
     // --- fluorescentes piscando com defeito ---------------------------------------

@@ -1,7 +1,6 @@
 import {
-  Scene, Mesh, MeshBuilder, TransformNode, Vector3, StandardMaterial, Color3, Color4,
-  PointLight, SpotLight, HemisphericLight, ShadowGenerator, Texture, WebGPUEngine,
-  DefaultRenderingPipeline, Engine, PBRMaterial,
+  Scene, Mesh, MeshBuilder, TransformNode, Vector3, StandardMaterial, Color3,
+  PointLight, PBRMaterial,
 } from '@babylonjs/core';
 import { buildMaterials, Mats } from './materials';
 import { wheelchair, gurney, hospitalBed, coldDrawer, autopsyTable, ivStand, chair, papers, fluorescentFixture, emergencyLight } from './props';
@@ -16,17 +15,17 @@ import { wheelchair, gurney, hospitalBed, coldDrawer, autopsyTable, ivStand, cha
 
 export interface WorldResult {
   colliders: Mesh[];        // meshes que bloqueiam o jogador
+  casters: Mesh[];          // candidatos a sombra da lanterna
   fluorescentTubes: Mesh[]; // tubulos emissivos que piscam
   fluorescentLights: PointLight[];
   emergencyBulbs: Mesh[];
   emergencyLights: PointLight[];
   flickerRoot: TransformNode;
-  shadowCasters: ShadowGenerator;
 }
 
 const WALL_H = 3.2;
 
-export function buildWorld(scene: Scene, engine: WebGPUEngine | Engine): WorldResult {
+export function buildWorld(scene: Scene): WorldResult {
   const mats = buildMaterials(scene);
   const colliders: Mesh[] = [];
   const fluorescentTubes: Mesh[] = [];
@@ -34,10 +33,7 @@ export function buildWorld(scene: Scene, engine: WebGPUEngine | Engine): WorldRe
   const emergencyBulbs: Mesh[] = [];
   const emergencyLights: PointLight[] = [];
 
-  const shadowCasters = new ShadowGenerator(1024, makeKeyLight(scene));
-  shadowCasters.useBlurExponentialShadowMap = true;
-  shadowCasters.blurKernel = 24;
-  shadowCasters.setDarkness(0.4);
+  const casters: Mesh[] = [];
 
   const world = new TransformNode('world', scene);
 
@@ -53,7 +49,7 @@ export function buildWorld(scene: Scene, engine: WebGPUEngine | Engine): WorldRe
     m.parent = world;
     m.receiveShadows = true;
     if (collide) { m.checkCollisions = true; colliders.push(m); }
-    if (cast) shadowCasters.addShadowCaster(m);
+    if (cast) casters.push(m);
     return m;
   };
 
@@ -95,8 +91,10 @@ export function buildWorld(scene: Scene, engine: WebGPUEngine | Engine): WorldRe
   // lado direito (x=1.7): vao = porta do hospicio (z 30.8 a 33.2)
   wallBands('wallE', 1.7, 0, 44, [[30.8, 33.2]]);
 
-  // parede do fim do corredor
+  // parede do fundo do corredor
   addBox('endWall', 3.6, WALL_H, 0.2, 0, WALL_H / 2, 44.1, mats.tileUpper);
+  // parede atras do spawn (fecha a sala de entrada)
+  addBox('startWall', 3.6, WALL_H, 0.2, 0, WALL_H / 2, -0.1, mats.wallLower);
 
   // --- Portas --------------------------------------------------------------------
   // Porta de aco do necropsio (meio aberta, encostada na parede)
@@ -122,13 +120,13 @@ export function buildWorld(scene: Scene, engine: WebGPUEngine | Engine): WorldRe
   }
 
   // --- Sala de necropsia -----------------------------------------------------------
-  buildMorgue(scene, world, mats, addBox, shadowCasters, {
-    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, shadowCasters,
+  buildMorgue(scene, world, mats, addBox, casters, {
+    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, casters,
   });
 
   // --- Quarto do hospicio ------------------------------------------------------------
-  buildWard(scene, world, mats, addBox, shadowCasters, {
-    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, shadowCasters,
+  buildWard(scene, world, mats, addBox, casters, {
+    colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, casters,
   });
 
   // --- Luminarias do corredor ------------------------------------------------------------
@@ -169,16 +167,16 @@ export function buildWorld(scene: Scene, engine: WebGPUEngine | Engine): WorldRe
   emEL.range = 9;
   emergencyLights.push(emEL);
 
-  return { colliders, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, flickerRoot: world, shadowCasters };
+  return { colliders, casters, fluorescentTubes, fluorescentLights, emergencyBulbs, emergencyLights, flickerRoot: world };
 }
 
 interface RoomCtx {
   colliders: Mesh[];
+  casters: Mesh[];
   fluorescentTubes: Mesh[];
   fluorescentLights: PointLight[];
   emergencyBulbs: Mesh[];
   emergencyLights: PointLight[];
-  shadowCasters: ShadowGenerator;
 }
 
 type AddBox = (
@@ -186,15 +184,6 @@ type AddBox = (
   x: number, y: number, z: number, mat: PBRMaterial | StandardMaterial,
   collide?: boolean, cast?: boolean, ry?: number,
 ) => Mesh;
-
-function makeKeyLight(scene: Scene): PointLight {
-  // luz principal suave usada pelo gerador de sombra do cenario (meia-luz ambiente)
-  const l = new PointLight('key', new Vector3(0, 3, 22), scene);
-  l.intensity = 1.5;
-  l.diffuse = new Color3(0.7, 0.75, 0.68);
-  l.range = 60;
-  return l;
-}
 
 function roomShell(
   scene: Scene, world: TransformNode, mats: Mats, addBox: AddBox, ctx: RoomCtx,
@@ -233,7 +222,7 @@ function roomShell(
 }
 
 function buildMorgue(
-  scene: Scene, world: TransformNode, mats: Mats, addBox: AddBox, sg: ShadowGenerator, ctx: RoomCtx,
+  scene: Scene, world: TransformNode, mats: Mats, addBox: AddBox, casters: Mesh[], ctx: RoomCtx,
 ): void {
   roomShell(scene, world, mats, addBox, ctx, -12.6, -1.7, 8, 20, 'x1');
 
@@ -249,7 +238,7 @@ function buildMorgue(
     drawerNode.parent = world;
     drawerNode.position.set(gx, gy + 0.2, 18.9);
     coldDrawer(scene, mats, drawerNode, open);
-    drawerNode.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+    drawerNode.getChildMeshes().forEach(m => casters.push(m as Mesh));
   }
 
   // mesa de autofia central com corpo coberto
@@ -258,7 +247,7 @@ function buildMorgue(
   tableNode.position.set(-7, 0, 13.5);
   tableNode.rotation.y = 0.3;
   autopsyTable(scene, mats, tableNode);
-  tableNode.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+  tableNode.getChildMeshes().forEach(m => casters.push(m as Mesh));
 
   // macas encostadas na parede oeste
   for (let i = 0; i < 2; i++) {
@@ -267,7 +256,7 @@ function buildMorgue(
     g.position.set(-11.6, 0, 10 + i * 2.4);
     g.rotation.y = Math.PI / 2 + rand(-0.06, 0.06);
     gurney(scene, mats, g, i === 0);
-    g.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+    g.getChildMeshes().forEach(m => casters.push(m as Mesh));
   }
 
   // cadeira de rodas encostada perto da porta
@@ -276,7 +265,7 @@ function buildMorgue(
   wc.position.set(-3.2, 0, 10.2);
   wc.rotation.y = -0.8;
   wheelchair(scene, mats, wc);
-  wc.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+  wc.getChildMeshes().forEach(m => casters.push(m as Mesh));
 
   // suporte de soro caido + em pe
   const iv1 = new TransformNode('ivM1', scene);
@@ -285,7 +274,7 @@ function buildMorgue(
   const iv2 = new TransformNode('ivM2', scene);
   iv2.parent = world; iv2.position.set(-8.6, 0.16, 12.2); iv2.rotation.y = 1.1;
   ivStand(scene, mats, iv2, true);
-  iv1.getChildMeshes().concat(iv2.getChildMeshes()).forEach(m => sg.addShadowCaster(m as Mesh));
+  iv1.getChildMeshes().concat(iv2.getChildMeshes()).forEach(m => casters.push(m as Mesh));
 
   // papelada espalhada
   papers(scene, mats, world, 14, { x: -6, z: 13, r: 3.2 });
@@ -306,7 +295,7 @@ function buildMorgue(
 }
 
 function buildWard(
-  scene: Scene, world: TransformNode, mats: Mats, addBox: AddBox, sg: ShadowGenerator, ctx: RoomCtx,
+  scene: Scene, world: TransformNode, mats: Mats, addBox: AddBox, casters: Mesh[], ctx: RoomCtx,
 ): void {
   roomShell(scene, world, mats, addBox, ctx, 1.7, 11.6, 26, 38, 'x0');
 
@@ -321,7 +310,7 @@ function buildWard(
     node.position.set(x, 0, z);
     node.rotation.y = r;
     hospitalBed(scene, mats, node, true);
-    node.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+    node.getChildMeshes().forEach(m => casters.push(m as Mesh));
   });
 
   // cadeira de visitas tombada
@@ -331,25 +320,25 @@ function buildWard(
   const ch2 = new TransformNode('chW2', scene);
   ch2.parent = world; ch2.position.set(7.6, 0, 33.4); ch2.rotation.y = -2.2;
   chair(scene, mats, ch2);
-  ch1.getChildMeshes().concat(ch2.getChildMeshes()).forEach(m => sg.addShadowCaster(m as Mesh));
+  ch1.getChildMeshes().concat(ch2.getChildMeshes()).forEach(m => casters.push(m as Mesh));
 
   // cadeira de rodas no canto
   const wc = new TransformNode('wcW', scene);
   wc.parent = world; wc.position.set(10.6, 0, 36.8); wc.rotation.y = 2.4;
   wheelchair(scene, mats, wc);
-  wc.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+  wc.getChildMeshes().forEach(m => casters.push(m as Mesh));
 
   // maca no meio do quarto
   const g = new TransformNode('gurneyW', scene);
   g.parent = world; g.position.set(6.6, 0, 36.5); g.rotation.y = 0.5;
   gurney(scene, mats, g, false);
-  g.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+  g.getChildMeshes().forEach(m => casters.push(m as Mesh));
 
   // soro ao lado da cama
   const iv = new TransformNode('ivW', scene);
   iv.parent = world; iv.position.set(4.3, 0, 34.2);
   ivStand(scene, mats, iv, false);
-  iv.getChildMeshes().forEach(m => sg.addShadowCaster(m as Mesh));
+  iv.getChildMeshes().forEach(m => casters.push(m as Mesh));
 
   // papéis e pranchetas
   papers(scene, mats, world, 10, { x: 6.8, z: 32, r: 3 });
