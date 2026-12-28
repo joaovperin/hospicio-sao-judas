@@ -143,6 +143,15 @@ describe('Game (NullEngine)', () => {
     expect(cam.position.z).toBeGreaterThan(z0);
   });
 
+  it('dois Games independentes (simula retry de fallback sem corromper estado)', async () => {
+    const g1 = await bootGame();
+    const g2 = await bootGame();
+    expect(g1.scene).toBeTruthy();
+    expect(g2.scene).toBeTruthy();
+    expect(g1.scene).not.toBe(g2.scene);
+    expect(g1.engine).not.toBe(g2.engine);
+  });
+
   it('LightDirector integrado: luzes do mundo seguem a camera', () => {
     const g = game as unknown as { update: () => void };
     const cam = game.scene.activeCamera as unknown as { position: Vector3 };

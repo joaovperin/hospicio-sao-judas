@@ -15,7 +15,7 @@ import type { Mats } from './materials';
 export class Game {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly engine: any; // WebGPUEngine | Engine: sem superclasse comum nos tipos
-  readonly scene: Scene;
+  scene!: Scene; // criada em init(), apos a engine inicializar
   private world!: WorldResult;
   private lightDirector = new LightDirector(5);
   private camera!: UniversalCamera;
@@ -56,6 +56,18 @@ export class Game {
     } else {
       this.engine = new Engine(canvas, false, { stencil: false, preserveDrawingBuffer: false });
     }
+    // IMPORTANTE: a Scene so e criada em init(), depois de engine inicializada.
+    // A engine WebGPU so populara _features/_caps dentro do initAsync(); criar
+    // a Scene no construtor crashava com "_features is undefined" (Firefox).
+  }
+
+  private initEngine(): Promise<void> | void {
+    if (this.engine instanceof WebGPUEngine) {
+      return this.engine.initAsync();
+    }
+  }
+
+  private createScene(): void {
     this.scene = new Scene(this.engine);
     this.scene.clearColor = new Color4(0.005, 0.006, 0.008, 1);
     this.scene.collisionsEnabled = true;
@@ -66,14 +78,9 @@ export class Game {
     this.scene.ambientColor = new Color3(0.06, 0.06, 0.07);
   }
 
-  private async initEngine(): Promise<void> {
-    if (this.engine instanceof WebGPUEngine) {
-      await this.engine.initAsync();
-    }
-  }
-
   async init(): Promise<void> {
     await this.initEngine();
+    this.createScene();
     this.buildScene();
     this.bindInput();
     if (!this.engineOverride) {

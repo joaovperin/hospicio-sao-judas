@@ -29,13 +29,13 @@ function showError(detail: string): void {
 }
 
 async function boot(): Promise<void> {
-  const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
+  const originalCanvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 
   // 1) WebGPU de verdade (probe de adapter+device evita erros em navegadores
   //    que expõem navigator.gpu mas nao suportam a engine da Babylon)
   if (await webgpuUsable()) {
     try {
-      const game = new Game(canvas, true);
+      const game = new Game(originalCanvas, true);
       await game.init();
       return; // sucesso com WebGPU
     } catch (e) {
@@ -45,9 +45,16 @@ async function boot(): Promise<void> {
     console.info('WebGPU nao disponivel; usando WebGL2.');
   }
 
-  // 2) fallback WebGL2
+  // 2) fallback WebGL2: usa um canvas NOVO. Um canvas ja tentado por uma
+  //    engine WebGPU fica em estado inconsistente e nao pode ser reusado
+  //    (foi isso que causou a tela preta no Firefox).
+  const fallbackCanvas = document.createElement('canvas');
+  fallbackCanvas.id = 'renderCanvas';
+  fallbackCanvas.style.cssText = originalCanvas.style.cssText;
+  originalCanvas.replaceWith(fallbackCanvas);
+
   try {
-    const game = new Game(canvas, false);
+    const game = new Game(fallbackCanvas, false);
     await game.init();
   } catch (e) {
     console.error('Falha total do renderizador (WebGPU e WebGL2):', e);
