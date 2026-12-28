@@ -1,9 +1,6 @@
-fix(firefox): trata WEBGL_debug_renderer_info deprecado via RENDERER/VENDOR
+fix(firefox): patch debug_renderer_info usa enums numericos (VENDOR/RENDERER)
 
-O Firefox emite warning "WEBGL_debug_renderer_info is deprecated; use
-RENDERER" quando a Babylon chama gl.getExtension("WEBGL_debug_renderer_info")
-para ler vendor/renderer da GPU. Patch em main.ts: interceptamos
-getExtension no prototype do WebGL2 e, para essa ext, devolvemos um wrapper
-que le via getParameter(VENDOR/RENDERER) — o caminho nao deprecado que o
-Firefox sugere. Assim o aviso some sem perder a info. Outras exts seguem o
-fluxo normal (Chrome nao afetado).
+O patch anterior usava this.VENDOR/this.RENDERER que podiam vir undefined,
+causando "getParameter: pname: Invalid enum value 0". Troquei pelos enums
+numericos diretos do WebGL (VENDOR=0x1F00, RENDERER=0x1F01), com try/catch.
+O warning do debug_renderer_info deprecado some e nao ha mais o erro de enum.

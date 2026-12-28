@@ -21,8 +21,13 @@ function patchDebugRendererInfo(): void {
     // um wrapper que le via getParameter(RENDERER/VENDOR) — o caminho nao
     // deprecado que o Firefox sugere. Outras exts seguem o fluxo normal.
     if (name === 'WEBGL_debug_renderer_info') {
-      const vendor = this.getParameter(this.VENDOR);
-      const renderer = this.getParameter(this.RENDERER);
+      // usa os ENUMS NUMERICOS diretos do WebGL (VENDOR=0x1F00, RENDERER=0x1F01).
+      // this.VENDOR/this.RENDERER pode vir undefined em alguns contextos e
+      // causa "getParameter: Invalid enum value 0".
+      let vendor = '';
+      let renderer = '';
+      try { vendor = String(this.getParameter(0x1F00)); } catch { /* ignora */ }
+      try { renderer = String(this.getParameter(0x1F01)); } catch { /* ignora */ }
       return {
         UNMASKED_VENDOR_WEBGL: vendor,
         UNMASKED_RENDERER_WEBGL: renderer,
