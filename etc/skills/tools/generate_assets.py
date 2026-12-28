@@ -3,12 +3,13 @@
 
 Uso:
   python tools/generate_assets.py            # gera o lote (pula o que ja existe)
-  python tools/generate_assets.py --only 3d  # so uma categoria (textures|images|models|audio)
+  python tools/generate_assets.py --only models # so uma categoria (textures|images|models|audio)
 """
 import argparse
 import json
 import os
 import random
+import re
 import shutil
 import sys
 import time
@@ -37,14 +38,22 @@ def seed():
 def load_manifest():
     if os.path.isfile(MANIFEST):
         with open(MANIFEST, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+        if not isinstance(data, dict) or not isinstance(data.get("assets"), list):
+            raise ValueError("assets/manifest.json precisa ter um array assets")
+        if any(not isinstance(entry, dict) or not isinstance(entry.get("id"), str) for entry in data["assets"]):
+            raise ValueError("assets/manifest.json contem uma entrada sem id valido")
+        return data
     return {"assets": []}
 
 
 def save_manifest(man):
     os.makedirs(ASSETS, exist_ok=True)
-    with open(MANIFEST, "w", encoding="utf-8") as f:
+    temporary = MANIFEST + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as f:
         json.dump(man, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(temporary, MANIFEST)
 
 
 def log_error(item_id, msg):
@@ -54,7 +63,15 @@ def log_error(item_id, msg):
 
 
 def dest_for(item):
-    return os.path.join(DIRS[item["tipo"]], item["destino"])
+    base = os.path.realpath(DIRS[item["tipo"]])
+    destination = os.path.realpath(os.path.join(base, item["destino"]))
+    try:
+        inside = os.path.commonpath((base, destination)) == base
+    except ValueError:
+        inside = False
+    if not inside:
+        raise ValueError(f"destino sai da pasta de assets: {item['destino']}")
+    return destination
 
 
 def gen_texture(item):
@@ -69,8 +86,11 @@ def gen_texture(item):
         w, h = im.size
         # normaliza p/ 1024 (faixa de 1024..2048 px exigida)
         if max(w, h) > 1024:
-            im = im.resize((1024, 1024), Image.LANCZOS)
-            w = h = 1024
+            scale = 1024 / max(w, h)
+            size = (max(1, round(w * scale)), max(1, round(h * scale)))
+            resampling = getattr(Image, "Resampling", Image)
+            im = im.resize(size, resampling.LANCZOS)
+            w, h = im.size
         band = 64
         base = im.copy()
         # blend de faixas via Image.blend em colunas/linhas (rapido)
@@ -104,7 +124,9 @@ def gen_texture(item):
         base.save(jpg, quality=90)
         out = jpg
     except ImportError:
+        dest = os.path.splitext(dest)[0] + ".png"
         shutil.copyfile(png, dest)
+        out = dest
     return out
 
 
@@ -112,7 +134,20 @@ def gen_image(item):
     png = run_krea(item["prompt"], "hospicio/img_" + item["id"], item.get("aspect", "1:1 (Square)"))
     dest = dest_for(item)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    shutil.copyfile(png, dest)
+    try:
+        from PIL import Image
+    except ImportError:
+        dest = os.path.splitext(dest)[0] + ".png"
+        shutil.copyfile(png, dest)
+        return dest
+    with Image.open(png) as image:
+        image.load()
+        if dest.lower().endswith((".jpg", ".jpeg")):
+            if image.mode not in ("RGB", "L"):
+                image = image.convert("RGB")
+            image.save(dest, format="JPEG", quality=92, optimize=True, progressive=True)
+        else:
+            image.save(dest)
     return dest
 
 
@@ -138,19 +173,40 @@ GEN = {"texture": gen_texture, "image": gen_image, "model": gen_model, "audio": 
 
 
 def run_item(item, man):
+    if (not isinstance(item, dict) or item.get("tipo") not in GEN
+            or not isinstance(item.get("id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", item["id"])
+            or not isinstance(item.get("destino"), str) or not item["destino"]):
+        raise ValueError(f"item do plano invalido: {item!r}")
     entry = next((a for a in man["assets"] if a["id"] == item["id"]), None)
     if entry is None:
         entry = {"id": item["id"], "tipo": item["tipo"], "arquivo": item["destino"], "status": "pendente"}
         man["assets"].append(entry)
     dest = dest_for(item)
-    # retomavel: destino ja existe -> pula
-    if os.path.isfile(dest) and os.path.getsize(dest) > 0:
-        plog(f"PULAR (ja existe): {item['id']}")
+    # Retomavel: reuse the manifest path (which may use .png when Pillow is absent).
+    previous = entry.get("arquivo") if entry else None
+    candidates = []
+    if previous:
+        previous_path = os.path.realpath(os.path.join(ROOT, previous))
+        try:
+            if os.path.commonpath((ROOT, previous_path)) == ROOT:
+                candidates.append(previous_path)
+        except ValueError:
+            pass
+    candidates.append(dest)
+    existing = next((path for path in candidates if os.path.isfile(path) and os.path.getsize(path) > 0), None)
+    if existing:
+        plog(f"PULAR (ja existe): {item['id']} -> {existing}")
+        entry["arquivo"] = os.path.relpath(existing, ROOT).replace("\\", "/")
+        entry["tamanho"] = os.path.getsize(existing)
         entry["status"] = "ok"
         return True
     try:
         path = GEN[item["tipo"]](item)
-        entry["arquivo"] = os.path.relpath(path, ROOT).replace("\\", "/") if os.path.abspath(path).startswith(ROOT) else path
+        try:
+            entry["arquivo"] = os.path.relpath(os.path.abspath(path), ROOT).replace("\\", "/")
+        except ValueError:
+            entry["arquivo"] = os.path.abspath(path)
         entry["tamanho"] = os.path.getsize(path)
         entry["status"] = "ok"
         plog(f"OK {item['id']} -> {path}")
@@ -162,6 +218,27 @@ def run_item(item, man):
         return False
 
 
+def validate_plan(plan):
+    if not isinstance(plan, list):
+        raise ValueError("assets_plan.json precisa conter uma lista de itens")
+    seen = set()
+    for index, item in enumerate(plan):
+        if (not isinstance(item, dict) or item.get("tipo") not in GEN
+                or not isinstance(item.get("id"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", item["id"])
+                or not isinstance(item.get("destino"), str) or not item["destino"]):
+            raise ValueError(f"item invalido no plano, indice {index}: {item!r}")
+        if item["id"] in seen:
+            raise ValueError(f"id repetido no plano: {item['id']}")
+        prompt_key = "prompt_imagem" if item["tipo"] == "model" else "prompt"
+        if not isinstance(item.get(prompt_key), str) or not item[prompt_key].strip():
+            raise ValueError(f"item {item['id']} precisa de {prompt_key}")
+        if item["tipo"] == "audio" and (not isinstance(item.get("duracao", 5), (int, float)) or item.get("duracao", 5) <= 0):
+            raise ValueError(f"item {item['id']} precisa de duracao positiva")
+        seen.add(item["id"])
+        dest_for(item)  # rejects path traversal before any API jobs are queued
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=list(DIRS.keys()) + ["textures", "images", "models", "audio"], default=None)
@@ -169,6 +246,7 @@ def main():
 
     with open(PLAN, encoding="utf-8") as f:
         plan = json.load(f)
+    validate_plan(plan)
 
     alias = {"textures": "texture", "images": "image", "models": "model", "audio": "audio"}
     only = alias.get(args.only, args.only)

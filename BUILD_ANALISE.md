@@ -1,7 +1,7 @@
 # Análise — Build de release e empacotamento (Electron/exe)
 
-> Documento de ANÁLISE (nada foi desenvolvido). Objetivo: permitir que outra
-> pessoa teste o jogo sem precisar de Node/npm.
+> Documento de referência. Os tamanhos acima são uma medição anterior; os
+> paths relativos e o empacotador HTML5 descritos abaixo já estão implementados.
 
 ## Estado atual do build
 
@@ -16,22 +16,20 @@
 | — `audio/*.mp3` (8) | ~3 MB |
 | — `textures/*.jpg` (7) | ~1 MB |
 
-**Conclusão nº 1: o jogo NÃO está pronto para distribution.** O `dist/` do
-Vite não inclui a pasta `assets/` (ela é carregada via `fetch`/URL em
-runtime). Quem receber só o `dist/` vai jogar 100% procedural (fallback).
+**O `dist/` sozinho não é um pacote completo.** Ele não inclui os assets
+carregados em runtime. `npm run build:itch` agora junta o build aos assets
+oficiais e gera um ZIP jogável.
 
 ## Problemas encontrados
 
-1. **Assets fora do build**: `index.html`/`src` carregam `assets/manifest.json`
-   e os GLB/MP3/JPG por URL absoluta (`/assets/...`). Em release é preciso
-   copiar `assets/` (sem `_bkp/`) para junto do `dist/` e servir tudo por um
-   servidor estático.
+1. **Assets fora do build**: `dist/` não inclui os GLB/MP3/JPG carregados em
+   runtime. O empacotador precisa copiar os assets oficiais junto ao `dist/`.
 2. **`_bkp/` pesa 350 MB** dentro de `assets/` — nunca deve ir pro pacote.
 3. **Bundle único de 5,4 MB** (Babylon + loaders): funciona, mas o warning do
    Rollup é real; dá para dividir em chunks (não é bloqueante).
-4. **Caminhos absolutos `/assets/...`**: quebram se o jogo for aberto via
-   `file://` (Electron sem servidor). Precisa de caminho relativo (`./assets`)
-   ou de um servidor embutido.
+4. **Caminhos de assets**: resolvidos em relação à URL da página, compatíveis
+   com subpastas, Vite, itch.io e o servidor HTTP embutido no Electron. O app
+   continua dependendo de HTTP; `file://` direto não é suportado.
 5. **WebGPU**: o jogo tenta WebGPU e cai para WebGL. Em Electron/WebView2 o
    suporte a WebGPU varia por versão do Windows — manter o fallback WebGL é
    obrigatório (já existe).
@@ -63,7 +61,7 @@ Funciona bem para esse caso e resolve o servidor automaticamente:
     "Executar mesmo assim"); não bloqueia, só assusta.
   - WebGPU em WebView2: depender do fallback WebGL (já existe no jogo).
   - Tamanho do instalador: Electron ~150–200 MB + assets ~110 MB ⇒ **~300 MB**.
-  - `asar` empacota os arquivos, mas `fetch('/assets/...')` precisa de
+  - `asar` empacota os arquivos, mas o carregamento de assets precisa de
     servidor mesmo dentro do asar — por isso o servidor embutido é o caminho.
 - **Esforço estimado**: meio dia (config + servidor embutido + testar empacotar).
 
@@ -74,28 +72,25 @@ Funciona bem para esse caso e resolve o servidor automaticamente:
 - Só vale se o tamanho final importar muito.
 
 ### Opção D — Jogo web hospedado (itch.io etc.)
-- ZIP estático + subir no itch.io (eles servem os arquivos). Zero empacotamento
-  local; a pessoa só abre no navegador. Ótimo para "outra pessoa testar".
-- Limitação: itch serve via HTTP (resolves o problema de `file://`).
+- `npm run build:itch` monta um ZIP HTML5 autocontido em `release/` para upload.
+- O itch.io serve o jogo e seus assets; a pessoa abre no navegador.
 
 ## Recomendação
 
-1. **Agora (esforço mínimo)**: gerar ZIP com `dist/` + `assets/` limpos
-   (remover `_bkp/`) + um `INSTRUCOES.txt` mandando rodar `npx serve` ou
-   abrir num servidor. Resolve 90% do caso "alguém quer testar".
+1. **Para testar no navegador**: `npm run assets:optimize -- --preset balanced`
+   e `npm run build:itch -- --require-optimized`; envie o ZIP gerado ao itch.io.
 2. **Depois, se quiser exe de verdade**: **Electron** (Opção B) é a escolha
    certa para este projeto — o jogo já é web, o fallback WebGL existe, e o
    servidor embutido elimina o problema de caminhos. Orçamento: ~300 MB e
    meio dia de trabalho.
-3. **Independente da opção**: corrigir os caminhos para **relativos**
-   (`./assets/...`) para o jogo funcionar via `file://` e sob qualquer
-   servidor/subpasta. É pré-requisito de qualquer empacotamento.
+3. Os paths relativos de runtime e o build do ZIP HTML5 estão implementados;
+   assets empacotados são verificados pelo `assets_map.json`.
 
 ## Checklist para um release real (quando Developfor)
 
-- [ ] Remover `assets/_bkp/` do pacote (e do repo, se possível).
-- [ ] Trocar URLs absolutas `/assets/...` por relativas.
-- [ ] Script `npm run package` que monta `dist/` + `assets/` limpos.
+- [x] Incluir somente assets oficiais do mapa; pastas de backup locais ficam fora.
+- [x] Resolver URLs de assets relativas à URL atual da página.
+- [x] Montar ZIP para itch.io com `npm run build:itch`.
 - [ ] (Electron) `main.js` com servidor embutido + `electron-builder`.
 - [ ] Testar em máquina limpa (sem Node) e em WebView2.
 - [ ] Decidir sobre assinatura de código (SmartScreen).

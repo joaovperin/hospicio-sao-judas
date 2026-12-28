@@ -26,6 +26,24 @@ npm run preview # serve dist/ em http://localhost:4173
 > runtime (GLB, texturas, áudio, imagens). Para testar fora do dev, use o
 > empacotamento Electron abaixo ou sirva `dist/` + `assets/` juntos.
 
+## Publicar como jogo HTML5 no itch.io
+
+Os caminhos de runtime são resolvidos em relação à URL da página. Isso funciona no Vite local, no servidor HTTP do Electron e dentro do iframe do itch.io.
+
+```bash
+npm ci
+npm run assets:optimize -- --preset balanced
+npm run build:itch -- --require-optimized
+```
+
+O ZIP sai em `release/Hospicio-Sao-Judas-<versao>-itch.zip`, com `index.html` na raiz, pronto para upload como **HTML Game**. A pasta `release/itch/` fica disponível para inspeção. O empacotador valida os hashes de `assets_map.json`, inclui só os arquivos oficiais e seleciona GLBs otimizados que ainda correspondem às origens.
+
+Perfis do otimizador: `conservative` preserva todos os triângulos e reduz texturas para até 1536 px; `balanced` usa até 1024 px e simplificação moderada; `aggressive` usa até 512 px e simplificação maior. Os GLBs originais nunca são sobrescritos. Métricas de bytes, dimensões de texturas e triângulos ficam no relatório de otimização. Também é possível ajustar `--texture-size`, `--simplify-ratio`, `--simplify-error`, `--jpeg-quality` e `--files`.
+
+O otimizador usa `@gltf-transform/cli` 4.2.1 via `npx` e Pillow para redimensionar texturas embutidas. O primeiro uso do `npx` requer acesso ao npm registry. O workflow Trellis para exportar novos modelos menores está em `etc/skills/workflows/3d_pixal3d_trellis2_web_optimized.json`; ele não substitui a otimização dos GLBs existentes.
+
+A publicação do ZIP no itch.io é manual.
+
 ## Como distribuir (exe Windows — Electron)
 
 O empacotamento gera um **exe portable** (não precisa instalar nada) com

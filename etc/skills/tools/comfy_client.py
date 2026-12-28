@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 import urllib.error
 import urllib.parse
@@ -15,17 +16,35 @@ import urllib.request
 import uuid
 from datetime import datetime
 
-BASE = "http://127.0.0.1:8188"
+BASE = os.environ.get("COMFYUI_BASE_URL", "http://127.0.0.1:8188").rstrip("/")
 CLIENT_ID = str(uuid.uuid4())
 
-# Pasta de saida compartilhada do ComfyUI Desktop
-COMFY_OUTPUT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Comfy-Desktop", "ComfyUI-Shared")
-if not os.path.isdir(COMFY_OUTPUT):
-    COMFY_OUTPUT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Comfy-Desktop", "ComfyUI", "output")
+# The environment overrides let other ComfyUI installations reuse this client.
+_local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+_shared_output = os.path.join(_local_app_data, "Comfy-Desktop", "ComfyUI-Shared")
+_classic_output = os.path.join(_local_app_data, "Comfy-Desktop", "ComfyUI", "output")
+COMFY_OUTPUT = os.environ.get(
+    "COMFYUI_OUTPUT_DIR", _shared_output if os.path.isdir(_shared_output) else _classic_output
+)
 # O LoadImage da API le de ComfyUI-Shared/input (confirmado empiricamente:
 # o servidor roda com --input-directory ComfyUI-Shared/input; gravar apenas
 # em Comfy-Desktop/input gera "Invalid image file").
-COMFY_INPUT = os.path.join(COMFY_OUTPUT, "input")
+COMFY_INPUT = os.environ.get("COMFYUI_INPUT_DIR", os.path.join(COMFY_OUTPUT, "input"))
+
+
+def _safe_name(name: str) -> str:
+    """Require a single filename component before using ComfyUI output data."""
+    if not name or name in (".", "..") or os.path.basename(name) != name or "/" in name or "\\" in name:
+        raise ValueError(f"nome de arquivo invalido: {name!r}")
+    return name
+
+
+def _inside(root: str, *parts: str) -> str:
+    base = os.path.realpath(root)
+    target = os.path.realpath(os.path.join(base, *parts))
+    if os.path.commonpath((base, target)) != base:
+        raise ValueError("caminho de output do ComfyUI sai da pasta configurada")
+    return target
 
 
 def log(msg: str) -> None:
@@ -55,13 +74,15 @@ def upload_image(local_path: str, name: str | None = None) -> str:
     ComfyUI-Shared/input. Gravar em Comfy-Desktop/input nao basta
     ("Invalid image file"). Gravamos nas duas por seguranca.
     """
-    name = name or os.path.basename(local_path)
+    source = os.path.realpath(local_path)
+    if not os.path.isfile(source):
+        raise FileNotFoundError(f"imagem de entrada nao encontrada: {local_path}")
+    name = _safe_name(name or os.path.basename(source))
     # grava primeiro na pasta que o servidor LE (ComfyUI-Shared/input)
     for d in (COMFY_INPUT, os.path.join(os.path.dirname(COMFY_OUTPUT), "input")):
         try:
             os.makedirs(d, exist_ok=True)
-            with open(local_path, "rb") as fsrc, open(os.path.join(d, name), "wb") as fdst:
-                fdst.write(fsrc.read())
+            shutil.copyfile(source, _inside(d, name))
         except OSError as e:
             log(f"upload_image: falha ao gravar {d}: {e}")
     if not os.path.isfile(os.path.join(COMFY_INPUT, name)):
@@ -84,8 +105,9 @@ def wait_prompt(prompt_id: str, timeout_s: int = 2400, quiet_log_s: int = 60) ->
     last_log = 0.0
     while time.time() - start < timeout_s:
         try:
-            with urllib.request.urlopen(f"{BASE}/history/{prompt_id}", timeout=30) as r:
-                hist = json.loads(r.read().decode("utf-8"))
+                safe_prompt_id = urllib.parse.quote(prompt_id, safe="")
+                with urllib.request.urlopen(f"{BASE}/history/{safe_prompt_id}", timeout=30) as r:
+                    hist = json.loads(r.read().decode("utf-8"))
         except Exception as e:
             log(f"history error: {e}")
             hist = {}
@@ -137,22 +159,26 @@ def download_output(history: dict) -> list[str]:
 
 def _fetch_output(filename: str, subfolder: str, ftype: str) -> str | None:
     """Baixa via GET /view para a pasta COMFY_OUTPUT (espelhando subpastas)."""
+    filename = _safe_name(filename)
+    parts = [part for part in subfolder.replace("\\", "/").split("/") if part]
+    if any(part in (".", "..") for part in parts):
+        raise ValueError("subpasta de output invalida")
     q = urllib.parse.urlencode({"filename": filename, "subfolder": subfolder, "type": ftype})
     try:
         with urllib.request.urlopen(f"{BASE}/view?{q}", timeout=120) as r:
             data = r.read()
     except Exception as e:
         # fallback: copiar direto da pasta output
-        src = os.path.join(COMFY_OUTPUT, subfolder, filename) if subfolder else os.path.join(COMFY_OUTPUT, filename)
+        src = _inside(COMFY_OUTPUT, *parts, filename)
         if os.path.isfile(src):
             with open(src, "rb") as f:
                 data = f.read()
         else:
             log(f"falha ao baixar {filename}: {e}")
             return None
-    dst_dir = os.path.join(COMFY_OUTPUT, subfolder) if subfolder else COMFY_OUTPUT
+    dst_dir = _inside(COMFY_OUTPUT, *parts)
     os.makedirs(dst_dir, exist_ok=True)
-    dst = os.path.join(dst_dir, filename)
+    dst = _inside(dst_dir, filename)
     with open(dst, "wb") as f:
         f.write(data)
     return dst
@@ -180,6 +206,6 @@ def free_memory() -> None:
         log(f"/free falhou: {e}")
 
 
-def load_workflow(path: str) -> dict:
+def load_workflow(path: str | os.PathLike[str]) -> dict:
     with open(path, encoding="utf-8") as f:
         return json.load(f)

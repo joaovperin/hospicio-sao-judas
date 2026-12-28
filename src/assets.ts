@@ -5,6 +5,12 @@ import {
 import '@babylonjs/loaders/glTF';
 import type { Mats } from './materials';
 
+/** Resolve packaged assets beside the current app URL (Vite, itch.io, Electron). */
+export function assetUrl(file: string): string {
+  const relative = file.replace(/^[\\/]+/, '').split(/[\\/]/).map(encodeURIComponent).join('/');
+  return new URL(relative, document.baseURI).href;
+}
+
 // ---------------------------------------------------------------------------
 // Carregamento assincrono dos assets gerados (GLB/Krea) com fallback.
 // Se o arquivo nao existir ou falhar, o jogo segue com os procedurais.
@@ -50,7 +56,7 @@ export async function placeModel(
 ): Promise<PlacementResult | null> {
   const file = manifest?.[placement.model];
   if (!file) return null;
-  const url = '/' + file.split(/[\\/]/).map(encodeURIComponent).join('/');
+  const url = assetUrl(file);
   try {
     // FileExists nao e tipado publico; usamos fetch HEAD
     const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
@@ -128,7 +134,7 @@ export async function placeModel(
 /** Le assets/manifest.json; mapeia id -> arquivo relativo. Null se indisponivel. */
 export async function loadManifest(): Promise<Record<string, string> | null> {
   try {
-    const res = await fetch('/assets/manifest.json');
+    const res = await fetch(assetUrl('assets/manifest.json'));
     if (!res.ok) return null;
     const data = await res.json() as { assets?: Array<{ id: string; arquivo: string; status: string }> };
     const map: Record<string, string> = {};
@@ -151,7 +157,7 @@ export function assetTexture(
 ): Texture {
   const file = manifest?.[key];
   if (!file) return fallback();
-  const path = url || '/' + file.split(/[\\/]/).map(encodeURIComponent).join('/');
+  const path = url || assetUrl(file);
   const tex = new Texture(path, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE,
     undefined, () => {
       console.warn('[assets] textura nao carregou, usando procedural:', path);

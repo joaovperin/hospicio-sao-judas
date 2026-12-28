@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { logInfo, logDebug } from './logger';
+import { assetUrl } from './assets';
 
 export class HorrorAudio {
   private ctx: AudioContext | null = null;
@@ -119,13 +120,13 @@ export class HorrorAudio {
 
   loadFiles(manifest: Record<string, string> | null): void {
     if (!manifest) return;
-    if (manifest['aud_music']) this.pendingMusic = '/' + manifest['aud_music'];
+    if (manifest['aud_music']) this.pendingMusic = assetUrl(manifest['aud_music']);
     const map: Record<string, string> = {
       aud_door: 'door', aud_drip: 'drip', aud_hum: 'hum',
       aud_steps: 'steps', aud_breath: 'breath', aud_wind: 'wind', aud_metal: 'metal',
     };
     for (const [key, short] of Object.entries(map)) {
-      if (manifest[key]) this.pendingSfx.push([short, '/' + manifest[key]]);
+      if (manifest[key]) this.pendingSfx.push([short, assetUrl(manifest[key])]);
     }
     // se o audio ja comecou, decodifica agora
     if (this.ctx) void this.decodePending();
