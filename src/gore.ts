@@ -59,20 +59,33 @@ const WALL_DECALS: Array<[number, number, number, number, number, number, GoreLe
   [10.9, 1.6, 26.13, 0, 1.7, 1.8, 'FULL'],           // fundo do quarto
 ];
 
-// gotas de sangue no chao (apenas dentro dos quartos): [x, z, raio, nivel_minimo]
-const FLOOR_DROPS: Array<[number, number, number, GoreLevel]> = [
+// gotas de sangue no chao: [x, z, raio, nivel_minimo, area]
+// areas: 'necropsia' | 'quarto' | 'corredor'. Corredor so aparece em FULL.
+const FLOOR_DROPS: Array<[number, number, number, GoreLevel, 'necropsia' | 'quarto' | 'corredor']> = [
   // necropsia (x [-12.6,-1.8], z [8,20])
-  [-11.6, 10.0, 0.5, 'NO'], [-4.4, 12.2, 0.35, 'NO'], [-8.8, 15.6, 0.4, 'NO'],
-  [-6.2, 11.4, 0.3, 'NO'], [-3.4, 17.8, 0.35, 'NO'], [-10.4, 13.0, 0.3, 'NO'],
+  [-11.6, 10.0, 0.5, 'NO', 'necropsia'], [-4.4, 12.2, 0.35, 'NO', 'necropsia'],
+  [-8.8, 15.6, 0.4, 'NO', 'necropsia'], [-6.2, 11.4, 0.3, 'NO', 'necropsia'],
+  [-3.4, 17.8, 0.35, 'NO', 'necropsia'], [-10.4, 13.0, 0.3, 'NO', 'necropsia'],
   // quarto do hospicio (x [1.8,11.6], z [26,38])
-  [4.6, 27.4, 0.4, 'NO'], [8.6, 30.8, 0.35, 'NO'], [5.4, 33.6, 0.3, 'NO'],
-  [9.6, 36.4, 0.4, 'NO'], [2.9, 30.2, 0.3, 'NO'], [7.0, 28.6, 0.3, 'NO'],
+  [4.6, 27.4, 0.4, 'NO', 'quarto'], [8.6, 30.8, 0.35, 'NO', 'quarto'],
+  [5.4, 33.6, 0.3, 'NO', 'quarto'], [9.6, 36.4, 0.4, 'NO', 'quarto'],
+  [2.9, 30.2, 0.3, 'NO', 'quarto'], [7.0, 28.6, 0.3, 'NO', 'quarto'],
   // extra medium/full
-  [-7.4, 13.0, 0.7, 'MEDIUM'], // embaixo da mesa de autofia
-  [6.6, 35.6, 0.6, 'MEDIUM'],  // embaixo da maca do quarto
+  [-7.4, 13.0, 0.7, 'MEDIUM', 'necropsia'], // embaixo da mesa de autofia
+  [6.6, 35.6, 0.6, 'MEDIUM', 'quarto'],      // embaixo da maca do quarto
+  // FULL: mais gotas no corredor principal (x [-1.6,1.6], z [0,44])
+  [0.4, 5.0, 0.45, 'FULL', 'corredor'], [-0.7, 12.0, 0.4, 'FULL', 'corredor'],
+  [0.9, 18.0, 0.5, 'FULL', 'corredor'], [-0.4, 24.0, 0.35, 'FULL', 'corredor'],
+  [0.6, 30.0, 0.45, 'FULL', 'corredor'], [-0.9, 36.0, 0.4, 'FULL', 'corredor'],
+  [0.2, 41.0, 0.5, 'FULL', 'corredor'], [1.1, 8.5, 0.35, 'FULL', 'corredor'],
+  [-1.1, 27.5, 0.4, 'FULL', 'corredor'], [0.8, 33.5, 0.45, 'FULL', 'corredor'],
 ];
 
 // membros espalhados (no chao): [modelo, x, z, ry, nivel_minimo, escala_alvo_m]
+// Escalas: membro alongado (braco/perna ~0.7-0.85 m; tronco ~0.6 m; cabeca
+// ~0.24 m). Os GLBs saem EM PE (maior dimensao em Y): placeModel gira -90 em X
+// (faceUp) para deitar, e aqui cada um recebe rotacao extra para o deitado nao
+// ficar sempre apontado para o mesmo lado.
 const LIMB_SPOTS: Array<[string, number, number, number, GoreLevel, number]> = [
   ['gore_arm', -4.0, 10.6, 0.8, 'SMALL', 0.72],
   ['gore_leg', 8.9, 28.4, 2.1, 'SMALL', 0.85],
@@ -84,13 +97,25 @@ const LIMB_SPOTS: Array<[string, number, number, number, GoreLevel, number]> = [
   // tronco caido perto da mesa de autofia (medium) e no quarto (full)
   ['gore_torso', -5.2, 11.9, 1.4, 'MEDIUM', 0.6],
   ['gore_torso', 9.4, 33.2, -2.4, 'FULL', 0.6],
+  // FULL: um corpo DESPEDACADO espalhado em cada quarto (todos os membros)
+  // necropsia
+  ['gore_head', -8.4, 12.6, 0.5, 'FULL', 0.24],
+  ['gore_arm', -6.4, 15.4, -1.9, 'FULL', 0.72],
+  ['gore_leg', -11.2, 11.2, 1.1, 'FULL', 0.85],
+  // quarto do hospicio
+  ['gore_head', 4.4, 33.4, -0.8, 'FULL', 0.24],
+  ['gore_arm', 8.2, 27.6, 2.9, 'FULL', 0.72],
+  ['gore_leg', 4.9, 36.9, 0.2, 'FULL', 0.85],
+  ['gore_torso', 10.2, 31.4, -1.6, 'FULL', 0.6],
 ];
 
 const LEVEL_RANK: Record<GoreLevel, number> = { NO: 0, SMALL: 1, MEDIUM: 2, FULL: 3 };
 
 // ---------------------------------------------------------------------------
-// Sangue procedural (fallback quando nao ha textura de asset):
-// textura com alpha, gotas escuras sobre fundo transparente.
+// Sangue procedural: gotas e escorrido EM VERMELHO com brilho umido.
+// O alpha vem da transparencia do canvas (clearRect); a cor e vermelha
+// escura com variacao, e o material leva specular + emissive para o sangue
+// brilhar sob a lanterna (nao fica preto no escuro).
 // ---------------------------------------------------------------------------
 
 function bloodDropTexture(scene: Scene, name: string): Texture {
@@ -98,15 +123,17 @@ function bloodDropTexture(scene: Scene, name: string): Texture {
   const dt = new DynamicTexture(name, { width: size, height: size }, scene, true);
   const ctx = dt.getContext() as unknown as CanvasRenderingContext2D;
   ctx.clearRect(0, 0, size, size);
-  // salpicado central com gotas irregulares
+  // salpicado central com gotas irregulares em vermelho escuro
   for (let i = 0; i < 60; i++) {
     const a = Math.random() * Math.PI * 2;
     const d = Math.pow(Math.random(), 0.6) * size * 0.42;
     const x = size / 2 + Math.cos(a) * d;
     const y = size / 2 + Math.sin(a) * d;
     const r = 1.5 + Math.random() * 9 * (1 - d / (size * 0.5));
-    const shade = 40 + Math.random() * 40;
-    ctx.fillStyle = `rgba(${shade + 40}, ${shade * 0.25 | 0}, ${shade * 0.2 | 0}, ${0.55 + Math.random() * 0.4})`;
+    const rr = 90 + Math.random() * 80;   // vermelho
+    const gg = (rr * 0.12) | 0;          // pouco verde
+    const bb = (rr * 0.10) | 0;          // pouco azul
+    ctx.fillStyle = `rgba(${rr | 0}, ${gg}, ${bb}, ${0.6 + Math.random() * 0.35})`;
     ctx.beginPath();
     ctx.ellipse(x, y, r, r * (0.5 + Math.random() * 0.8), a, 0, Math.PI * 2);
     ctx.fill();
@@ -121,16 +148,18 @@ function bloodSmearTexture(scene: Scene, name: string): Texture {
   const dt = new DynamicTexture(name, { width: w, height: h }, scene, true);
   const ctx = dt.getContext() as unknown as CanvasRenderingContext2D;
   ctx.clearRect(0, 0, w, h);
-  // escorrido vertical: manchas alongadas caindo de cima
+  // escorrido vertical: manchas alongadas caindo de cima, vermelho vivo
   for (let i = 0; i < 26; i++) {
     const x = 20 + Math.random() * (w - 40);
     const y0 = Math.random() * h * 0.35;
     const len = h * (0.25 + Math.random() * 0.6);
     const wd = 4 + Math.random() * 14;
-    const shade = 45 + Math.random() * 35;
+    const rr = 110 + Math.random() * 70;
+    const gg = (rr * 0.13) | 0;
+    const bb = (rr * 0.11) | 0;
     const grad = ctx.createLinearGradient(0, y0, 0, y0 + len);
-    grad.addColorStop(0, `rgba(${shade + 45}, ${shade * 0.22 | 0}, ${shade * 0.18 | 0}, 0.85)`);
-    grad.addColorStop(1, `rgba(${shade * 0.6 | 0}, ${shade * 0.15 | 0}, ${shade * 0.12 | 0}, 0.15)`);
+    grad.addColorStop(0, `rgba(${rr | 0}, ${gg}, ${bb}, 0.9)`);
+    grad.addColorStop(1, `rgba(${(rr * 0.5) | 0}, ${(gg * 0.5) | 0}, ${(bb * 0.5) | 0}, 0.2)`);
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.ellipse(x, y0 + len / 2, wd, len / 2, 0, 0, Math.PI * 2);
@@ -150,9 +179,11 @@ function bloodMaterial(scene: Scene, name: string, tex: Texture): StandardMateri
   m.diffuseTexture = tex;
   m.useAlphaFromDiffuseTexture = true;
   m.transparencyMode = 2; // ALPHATEST blend simples
-  m.specularColor = new Color3(0.35, 0.12, 0.1); // sangue tem brilho umido
-  m.specularPower = 64;
-  m.emissiveColor = new Color3(0.06, 0.015, 0.01); // minimamente visivel no escuro
+  // sangue molhado: specular forte e vermeelho + emissive vermelho escuro para
+  // BRILHAR sob a lanterna (sem isso o sangue parece preto no escuro).
+  m.specularColor = new Color3(0.9, 0.25, 0.2);
+  m.specularPower = 32;
+  m.emissiveColor = new Color3(0.22, 0.03, 0.02);
   m.maxSimultaneousLights = 6;
   m.backFaceCulling = false;
   m.disableDepthWrite = true; // decals sobrepostos sem z-fight estranho
@@ -201,12 +232,13 @@ export async function placeGore(
     decals.push(p);
   }
 
-  // --- gotas no chao (quartos) ------------------------------------------------
+  // --- gotas no chao (quartos; corredor so em FULL) ----------------------------
   const dropTex = bloodDropTexture(scene, 'goreDropTex');
   const dropMat = bloodMaterial(scene, 'goreDropMat', dropTex);
   for (let i = 0; i < FLOOR_DROPS.length; i++) {
-    const [x, z, r, min] = FLOOR_DROPS[i];
+    const [x, z, r, min, area] = FLOOR_DROPS[i];
     if (LEVEL_RANK[min] > rank) continue;
+    if (area === 'corredor' && rank < LEVEL_RANK.FULL) continue;
     const d = MeshBuilder.CreateGround('goreDrop' + i, { width: r * 2, height: r * 2 }, scene);
     d.position.set(x, 0.012, z);
     d.rotation.y = Math.random() * Math.PI;
@@ -228,11 +260,14 @@ export async function placeGore(
     try {
       const res = await placeModel(
         scene, node,
-        { id: 'goreLimb' + i, model, targetLength: scale, collide: false },
+        { id: 'goreLimb' + i, model, targetLength: scale, collide: false, faceUp: true },
         manifest,
       );
       if (!res) { node.dispose(); continue; }
-      // membros caidos: deitam (Y pequeno) e ficam no chao
+      // faceUp deita o membro (Y -> Z). Gira um pouco em Z para o deitado
+      // nao ficar sempre alinhado ao mesmo eixo (naturalidade).
+      const glb = node.getChildTransformNodes().find(t => t.name.endsWith('_glb'));
+      if (glb) glb.rotation.z = (Math.random() - 0.5) * 0.5;
       for (const m of res.meshes) {
         if (m instanceof Mesh) meshes.push(m);
       }

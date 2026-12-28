@@ -70,7 +70,7 @@ describe('gore level', () => {
     const walls = scene.meshes.filter(m => m.name.startsWith('goreWall')).length;
     const drops = scene.meshes.filter(m => m.name.startsWith('goreDrop')).length;
     expect(walls).toBe(10); // todas
-    expect(drops).toBe(14); // 12 + 2 medium
+    expect(drops).toBe(24); // 12 quartos + 2 medium + 8 corredor + 1 viscera
     // viscera existe em FULL
     expect(scene.meshes.filter(m => m.name === 'goreViscera').length).toBe(1);
     scene.dispose();
