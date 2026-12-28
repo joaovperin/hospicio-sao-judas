@@ -7,9 +7,33 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-// Raiz do app: em dev (__dirname = electron/), sobe um nivel; em producao
-// (asar), __dirname ja e a raiz dentro do asar. Detectamos pela presenca.
-const ROOT = fs.existsSync(path.join(__dirname, 'dist')) ? __dirname : path.join(__dirname, '..');
+// Raiz dos arquivos servidos (dist/ + assets/). Em producao o electron-builder
+// copia dist/ e assets/ para FORA do asar, ao lado do exe (process.resourcesPath
+// ou ao lado do executavel). Em dev estao na raiz do projeto. Tentamos os
+// lugares possiveis e usamos o primeiro que tiver dist/index.html.
+function resolveRoot() {
+  const candidates = [
+    path.dirname(process.execPath),             // prod: pasta do executavel (win-unpacked/)
+    process.resourcesPath,                      // prod: resources/ (alternativo)
+    path.join(process.resourcesPath || '', '..'), // prod: ao lado do exe
+    __dirname,                                  // dev: raiz do projeto
+    path.join(__dirname, '..'),                 // dev: um acima
+  ];
+  for (const c of candidates) {
+    try {
+      if (c && fs.existsSync(path.join(c, 'dist', 'index.html'))) return c;
+    } catch { /* ignora */ }
+  }
+  // fallback: devolve a primeira que tenha dist/ (mesmo sem index)
+  for (const c of candidates) {
+    try {
+      if (c && fs.existsSync(path.join(c, 'dist'))) return c;
+    } catch { /* ignora */ }
+  }
+  return __dirname;
+}
+
+const ROOT = resolveRoot();
 const DIST = path.join(ROOT, 'dist');
 const ASSETS = path.join(ROOT, 'assets');
 

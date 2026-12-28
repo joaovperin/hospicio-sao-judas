@@ -1,0 +1,7 @@
+fix(release): incluir manifest.json no mapa + resolver raiz no empacotado
+
+- assets_map.py: inclui assets/manifest.json automaticamente (o jogo le os
+  caminhos dos assets a partir dele em runtime; sem ele dava 404)
+- electron/main.cjs: resolveRoot() tenta pasta do exe, resourcesPath e dev;
+  extraFiles copia dist/ e assets/ para fora do asar, ao lado do exe
+- validado: / -> 200, /assets/manifest.json -> 200, GLB -> 200

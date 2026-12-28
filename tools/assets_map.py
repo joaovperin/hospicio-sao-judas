@@ -53,6 +53,16 @@ def generate() -> dict:
             "bytes": os.path.getsize(full),
             "sha256": sha256(full),
         }
+    # o proprio manifest.json e necessario em runtime (o jogo le os caminhos
+    # dos assets a partir dele). Inclui automaticamente se existir.
+    if os.path.isfile(MANIFEST):
+        rel = "assets/manifest.json"
+        assets[rel] = {
+            "id": "_manifest",
+            "tipo": "meta",
+            "bytes": os.path.getsize(MANIFEST),
+            "sha256": sha256(MANIFEST),
+        }
     return {
         "_gerado_por": "tools/assets_map.py",
         "_regra": "so arquivos listados aqui entram no build; hash valida consistencia",

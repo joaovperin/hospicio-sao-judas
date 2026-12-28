@@ -193,6 +193,12 @@
       "tipo": "audio",
       "bytes": 1737639,
       "sha256": "5b4c20dc6a3f5eb6dc5e4b9f0f58d7781421d30fdcc0c473f522f5da16743896"
+    },
+    "assets/manifest.json": {
+      "id": "_manifest",
+      "tipo": "meta",
+      "bytes": 5112,
+      "sha256": "3fb0131907357e607dd99061d5acd2d0bee2d9390a7646e51478319074619cb8"
     }
   }
 }
