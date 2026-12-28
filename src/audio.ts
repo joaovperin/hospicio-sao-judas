@@ -8,6 +8,16 @@ export class HorrorAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private started = false;
+  private volume = 0.55;
+  private listeners: Array<(v: number) => void> = [];
+
+  /** Buffers de SFX carregados (id -> AudioBuffer). Fallback: sintese. */
+  private sfx: Record<string, AudioBuffer> = {};
+  private stepSrc: AudioBufferSourceNode | null = null;
+  private stepGain: GainNode | null = null;
+  private lastStep = 0;
+  private stepCounter = 0;
+  private sfxTimer = 0;
 
   /** Deve ser chamado a partir de um gesto do usuario (clique). */
   start(): void {
@@ -20,21 +30,210 @@ export class HorrorAudio {
     this.ctx = new Ctor();
     const ctx = this.ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.55;
+    this.master.gain.value = this.volume;
     this.master.connect(ctx.destination);
 
-    this.drone();
+    // trilha gerada (loop) se o arquivo existir; senao, drone sintetizado
+    if (!this.playMusic()) {
+      this.drone();
+    }
     this.electricalHum();
     this.wind();
     this.scheduleDrip();
     this.scheduleCreak();
     this.scheduleHeartbeat();
+    this.initSteps();
+  }
+
+  /** Chamado pelo jogo ao entrar/sair de pointer lock (pausa quando ESC). */
+  setPaused(paused: boolean): void {
+    if (!this.ctx) return;
+    if (paused) void this.ctx.suspend();
+    else void this.ctx.resume();
+  }
+
+  /**
+   * Atualizacao por frame: SFX posicionais aleatorios (porta, gotejamento,
+   * lamcade, respiracao, vento, metal) perto do jogador quando os arquivos
+   * gerados estao disponiveis. dt em segundos.
+   */
+  tick(dt: number, camPos: { x: number; y: number; z: number }): void {
+    if (!this.started || !this.ctx) return;
+    this.sfxTimer -= dt;
+    if (this.sfxTimer > 0) return;
+    this.sfxTimer = 6 + Math.random() * 14;
+    const spots = [
+      { x: -1.4, y: 1.2, z: 13.8 },  // porta do necropsio
+      { x: 0.9, y: 1.0, z: 6 },      // goteira corredor
+      { x: 0, y: 2.9, z: 13 },       // luminaria necropsio
+      { x: 1.3, y: 1.2, z: 31.5 },   // porta do hospicio
+      { x: 0, y: 2.9, z: 32 },       // luminaria do quarto
+      { x: -7, y: 1.2, z: 14 },      // interior necropsia
+      { x: 6.6, y: 1.2, z: 32 },     // interior quarto
+    ];
+    const pos = spots[Math.floor(Math.random() * spots.length)];
+    const names = ['door', 'drip', 'hum', 'breath', 'wind', 'metal'];
+    const name = names[Math.floor(Math.random() * names.length)];
+    // so toca se o som gerado existe (caso contrario os schedulers cobrem)
+    if (this.sfx[name]) this.playSfx(name, pos, 0.8);
+  }
+
+  /** Volume 0..1; notifica listeners (UI do menu). */
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.1);
+    }
+    for (const fn of this.listeners) fn(this.volume);
+  }
+
+  currentVolume(): number {
+    return this.volume;
+  }
+
+  onVolumeChange(fn: (v: number) => void): void {
+    this.listeners.push(fn);
   }
 
   /** 0..1: usado para modulação (ex: proximidade da luz de emergencia). */
   setTension(t: number): void {
     if (!this.ctx || !this.master) return;
-    this.master.gain.setTargetAtTime(0.45 + t * 0.25, this.ctx.currentTime, 0.5);
+    this.master.gain.setTargetAtTime(this.volume * (0.8 + t * 0.4), this.ctx.currentTime, 0.5);
+  }
+
+  // --- arquivos de audio gerados --------------------------------------------
+  /**
+   * Carrega (manifest: id -> arquivo) os assets de audio do ComfyUI.
+   * Chamar antes de start(); se nao houver ctx ainda, guarda para o start().
+   */
+  private pendingMusic: string | null = null;
+  private pendingSfx: Array<[string, string]> = [];
+
+  loadFiles(manifest: Record<string, string> | null): void {
+    if (!manifest) return;
+    if (manifest['aud_music']) this.pendingMusic = '/' + manifest['aud_music'];
+    const map: Record<string, string> = {
+      aud_door: 'door', aud_drip: 'drip', aud_hum: 'hum',
+      aud_steps: 'steps', aud_breath: 'breath', aud_wind: 'wind', aud_metal: 'metal',
+    };
+    for (const [key, short] of Object.entries(map)) {
+      if (manifest[key]) this.pendingSfx.push([short, '/' + manifest[key]]);
+    }
+    // se o audio ja comecou, decodifica agora
+    if (this.ctx) void this.decodePending();
+  }
+
+  private async decodePending(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.pendingMusic) {
+      const url = this.pendingMusic;
+      this.pendingMusic = null;
+      try {
+        const buf = await this.fetchDecode(url);
+        this.musicBuffer = buf;
+        // (re)inicia a trilha se o jogo ja comecou sem ela
+        if (this.started && !this.musicSource) this.playMusic();
+      } catch (e) {
+        console.warn('[audio] trilha falhou, usando drone sintetizado:', e);
+      }
+    }
+    for (const [short, url] of this.pendingSfx) {
+      try {
+        this.sfx[short] = await this.fetchDecode(url);
+      } catch (e) {
+        console.warn('[audio] sfx falhou', url, e);
+      }
+    }
+    this.pendingSfx = [];
+  }
+
+  private musicBuffer: AudioBuffer | null = null;
+  private musicSource: AudioBufferSourceNode | null = null;
+
+  private async fetchDecode(url: string): Promise<AudioBuffer> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('http ' + res.status + ' ' + url);
+    const data = await res.arrayBuffer();
+    return await this.ctx!.decodeAudioData(data);
+  }
+
+  /** Toca a trilha em loop. Retorna false se nao ha buffer (fallback drone). */
+  private playMusic(): boolean {
+    if (!this.ctx || !this.master || !this.musicBuffer) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.musicBuffer;
+    src.loop = true;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.5;
+    src.connect(g).connect(this.master);
+    src.start();
+    this.musicSource = src;
+    return true;
+  }
+
+  /** SFX posicional a partir do buffer gerado; senao, fallback sintetizado. */
+  private playSfx(name: string, position?: { x: number; y: number; z: number }, vol = 1): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    const buf = this.sfx[name];
+    if (!buf) {
+      // fallback: sintetizes existentes
+      if (name === 'drip') this.drip();
+      else if (name === 'door') this.creak();
+      return;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g);
+    if (position) {
+      const panner = ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 1.5;
+      panner.rolloffFactor = 1.2;
+      panner.positionX.value = position.x;
+      panner.positionY.value = position.y;
+      panner.positionZ.value = position.z;
+      g.connect(panner).connect(this.master);
+    } else {
+      g.connect(this.master);
+    }
+    src.start();
+  }
+
+  /** Passos ao andar: chamado no loop do jogo quando o jogador se move. */
+  footstep(moving: boolean, sprint: boolean, camPos: { x: number; y: number; z: number }): void {
+    if (!this.ctx || !moving) return;
+    const now = this.ctx.currentTime;
+    const interval = sprint ? 0.32 : 0.48;
+    if (now - this.lastStep < interval) return;
+    this.lastStep = now;
+    this.stepCounter++;
+    const buf = this.sfx['steps'];
+    if (!buf) return; // passos sintetizados abaixo (marcacao leve)
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    // toca um pedaco curto do loop de passos, com pitch levemente variado
+    const dur = Math.min(buf.duration, 0.5);
+    const offset = Math.random() * Math.max(0, buf.duration - dur - 0.05);
+    src.playbackRate.value = 0.95 + Math.random() * 0.1;
+    const g = this.ctx.createGain();
+    g.gain.value = sprint ? 0.5 : 0.35;
+    const panner = this.ctx.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.positionX.value = camPos.x;
+    panner.positionY.value = camPos.y - 1.4;
+    panner.positionZ.value = camPos.z;
+    src.connect(g).connect(panner).connect(this.master!);
+    src.start(0, offset, dur);
+    void this.stepSrc; void this.stepGain;
+  }
+
+  private initSteps(): void {
+    // placeholder: os passos sao disparados por footstep() no loop do jogo
   }
 
   // --- drone grave contínuo -------------------------------------------------

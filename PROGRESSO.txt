@@ -1,0 +1,71 @@
+PROGRESSO — Melhoria visual/sonora via ComfyUI (prompt_comfyui.md)
+Formato: [x] feito  [>] em andamento  [ ] pendente  [X] falhou
+
+FASE 0 — Preparação
+[x] Ler arquivos do jogo (game.ts, world.ts, materials.ts, props.ts, textures.ts, audio.ts, main.ts)
+[x] Backup index.html + src -> backup_v1/
+[x] ComfyUI online (GET /system_stats ok, v0.50.0)
+[x] Confirmar nós dos workflows
+[x] tools/comfy_client.py
+[x] assets_plan.json + tools/generate_assets.py (retomável, 32 itens)
+
+BUGS CRÍTICOS CORRIGIDOS (causaram "arquivos todos iguais"):
+[x] Formato API: campos vivem em node["inputs"]; scripts escreviam fora de
+    inputs -> ComfyUI ignorava e rodava com prompt/seed de EXEMPLO (cache).
+    Corrigido em teste_ponta_a_ponta.py (set_in) e generate_assets.py.
+[x] Pasta de input: servidor lê de ComfyUI-Shared/input; upload gravava em
+    Comfy-Desktop/input -> "Invalid image file" (HTTP 400). Corrigido.
+[x] /history do Save3DAdvanced usa a chave "3d" (não "images"). Corrigido
+    no download_output.
+[x] Texturas do 1o lote saíram idênticas (mesmo bug de inputs) -> apagadas
+    e regeneradas corretamente.
+
+FASE 1 — Teste ponta a ponta
+[x] textura tile (Krea) — ok, hash único
+[x] cadeira de rodas (Krea -> Trellis 2, 40k faces) — ok
+[x] áudio gotejamento (Stable Audio 3) — ok, hash único
+
+FASE 2 — Lote (32 itens)
+[x] 7 texturas (Krea + crossfade Pillow + JPG 1024) — hashes únicos
+[x] 7 imagens de ambientação (5 cartazes + título + prontuário)
+[x] 10 modelos 3D (40k faces, textura 2048) — 10/10 hashes únicos,
+    8-13 MB (corpo em regeneração decimada, > em andamento)
+[x] 8 áudios (7 SFX + trilha 60s)
+
+FASE 3 — Integração no jogo
+[x] @babylonjs/loaders instalado (mesma versão 7.54.x do core)
+[x] src/assets.ts: placeModel (escala por altura/comprimento, apoio no
+    chão, colisor invisível), loadManifest, assetTexture com fallback
+[x] game.ts: tela de loading com barra; applyAssetTextures (sRGB, repeat,
+    anisotropia, fallback procedural); applyWallArtifacts (5 cartazes +
+    prontuário); applyModels (wcM/wcW, gurney x3, camas x5, mesa, soro x3,
+    cadeira; procedural vira fallback via setEnabled(false)); sombra e
+    colisão ligadas
+[x] áudio: trilha em loop, SFX posicionais (porta/goteira/lâmpada/etc),
+    passos ao andar, volume ajustável no menu, pausa no ESC, tudo só
+    após o clique
+[x] index.html: CSS de loading + controles de volume; menu usa a arte
+    do título como fundo
+[x] tsc --noEmit ok; vitest 29/29 ok; npm run build ok
+
+FASE 4 — Revisão final
+[x] corpo decimado regenerado (40k faces, 5.9 MB)
+[x] imagens regeneradas corretamente (bug do aspect "16:9 (Landscape)" ->
+    o nome EXATO do COMBO e "16:9 (Widescreen)"; valor invalido faz o grafo
+    abortar em silencio sem salvar imagem). 7/7 hashes únicos
+[x] áudios: 8/8 hashes únicos, manifest completo
+[x] manifest final: 32/32 assets ok
+[x] tsc --noEmit ok; vitest 29/29 ok; npm run build ok
+
+RESUMO FINAL
+- Gerados: 7 texturas, 7 imagens, 10 modelos 3D (40k faces), 8 áudios.
+- Falhas durante o processo (todas resolvidas):
+  1) campos fora de node["inputs"] -> lote 1 saiu com prompts de exemplo;
+  2) upload na pasta de input errada -> HTTP 400 nos modelos;
+  3) aspect_ratio invalido -> titulo sem PNG;
+  4) chave "3d" no history do Save3DAdvanced.
+- Como abrir o jogo: npm run dev na pasta hospicio-horror e abrir a URL
+  que o Vite imprimir (clique no menu inicia audio/pointer lock).
+- Tools de geracao: hospicio-horror/tools/ (original) e
+  hospicio-horror/etc/skills/tools/ (copias para as skills).
+- Skills: hospicio-horror/etc/skills/*.md

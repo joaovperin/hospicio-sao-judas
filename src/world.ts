@@ -30,6 +30,7 @@ export interface WorldResult {
   fluorescentLights: PointLight[];  // subconjunto piscante (fluorescentes)
   emergencyLights: PointLight[];    // subconjunto pulsante (emergenciais)
   flickerRoot: TransformNode;
+  mats: Mats;
 }
 
 const WALL_H = 3.2;
@@ -185,7 +186,7 @@ export function buildWorld(scene: Scene): WorldResult {
   emergencyLights.push(emEL);
   managedLights.push({ light: emEL, radius: 9, baseIntensity: 4.5, priority: 2 });
 
-  return { colliders, casters, fluorescentTubes, managedLights, fluorescentLights, emergencyLights, flickerRoot: world };
+  return { colliders, casters, fluorescentTubes, managedLights, fluorescentLights, emergencyLights, flickerRoot: world, mats };
 }
 
 interface RoomCtx {

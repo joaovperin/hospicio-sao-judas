@@ -1,4 +1,9 @@
 node_modules/
 dist/
+**/logs
 *.log
 .DS_Store
+
+_bkp
+backup_v1
+__pycache__

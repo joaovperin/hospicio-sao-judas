@@ -1,11 +1,13 @@
 import {
   Scene, Color3, Color4, Vector3, UniversalCamera, WebGPUEngine, Engine,
   DefaultRenderingPipeline, ParticleSystem, Texture, SpotLight, HemisphericLight,
-  ShadowGenerator, Light,
+  ShadowGenerator, Light, TransformNode, MeshBuilder, StandardMaterial,
+  PBRMaterial, Mesh,
 } from '@babylonjs/core';
 import { buildWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
 import { LightDirector } from './lightDirector';
+import { loadManifest, placeModel, assetTexture } from './assets';
 import type { Mats } from './materials';
 
 // ---------------------------------------------------------------------------
@@ -33,6 +35,7 @@ export class Game {
   private started = false;
   private flickerState = 1;
   private flickerTimer = 0;
+  private lastBobPhase: number | undefined;
   private fpsAccum = 0;
   private fpsFrames = 0;
   private canvas: HTMLCanvasElement;
@@ -81,9 +84,13 @@ export class Game {
   async init(): Promise<void> {
     await this.initEngine();
     this.createScene();
+    this.showLoading(0.05, 'preparando o hospicio...');
     this.buildScene();
     this.bindInput();
     if (!this.engineOverride) {
+      // carrega os assets gerados (texturas/modelos/imagens) em paralelo com o
+      // cenario ja visivel; falhas caem no procedural (fallback)
+      this.loadGeneratedAssets().catch(e => console.warn('[assets] etapa falhou:', e));
       // em testes o loop de render nao roda (NullEngine nao tem GPU)
       this.engine.runRenderLoop(() => {
         if (this.scene.activeCamera) this.scene.render();
@@ -93,6 +100,226 @@ export class Game {
       (window as unknown as Record<string, unknown>).__game = this;
     }
   }
+
+  // --- overlay de loading ---------------------------------------------------
+  private loadingEl: HTMLElement | null = null;
+  private loadingBar: HTMLElement | null = null;
+  private loadStep = 0;
+
+  private showLoading(frac: number, msg: string): void {
+    if (!this.loadingEl) {
+      this.loadingEl = document.createElement('div');
+      this.loadingEl.id = 'loading';
+      this.loadingEl.innerHTML =
+        '<div class="load-title">HOSPÍCIO SÃO JUDAS</div>' +
+        '<div class="load-bar"><div class="load-fill"></div></div>' +
+        '<div class="load-msg"></div>';
+      document.body.appendChild(this.loadingEl);
+      this.loadingBar = this.loadingEl.querySelector<HTMLElement>('.load-fill');
+      this.elMsg = this.loadingEl.querySelector<HTMLElement>('.load-msg');
+    }
+    if (this.loadingBar) this.loadingBar.style.width = Math.round(frac * 100) + '%';
+    if (this.elMsg) this.elMsg.textContent = msg;
+  }
+
+  private elMsg: HTMLElement | null = null;
+
+  private hideLoading(): void {
+    if (this.loadingEl) {
+      this.loadingEl.classList.add('done');
+      const el = this.loadingEl;
+      setTimeout(() => el.remove(), 900);
+      this.loadingEl = null;
+    }
+  }
+
+  /** Aplica os assets gerados pelo ComfyUI; cada um com fallback procedural. */
+  private async loadGeneratedAssets(): Promise<void> {
+    const steps = 7;
+    const next = (label: string) => {
+      this.loadStep++;
+      this.showLoading(this.loadStep / steps, label);
+    };
+    const manifest = await loadManifest();
+    next('texturas...');
+    this.applyAssetTextures(manifest);
+    next('quadros e cartazes...');
+    this.applyWallArtifacts(manifest);
+    next('objetos 3D...');
+    await this.applyModels(manifest);
+    next('som...');
+    this.audio.loadFiles(manifest);
+    this.hideLoading();
+  }
+
+  private applyAssetTextures(manifest: Record<string, string> | null): void {
+    const scene = this.scene;
+    const mats = this.world.mats;
+    const tryTex = (key: string): Texture | null => {
+      if (!manifest?.[key]) return null;
+      try {
+        return assetTexture(scene, manifest, key, '', () => null as unknown as Texture);
+      } catch {
+        return null;
+      }
+    };
+    const tune = (mat: PBRMaterial, t: Texture | null, u: number, v: number) => {
+      if (!t) return;
+      mat.albedoTexture = t;
+      t.uScale = u;
+      t.vScale = v;
+      t.anisotropicFilteringLevel = 8;
+      t.gammaSpace = true; // sRGB para albedo
+    };
+    tune(mats.tileUpper, tryTex('tex_tile'), 6, 1.6);
+    tune(mats.wallLower, tryTex('tex_wall_peeling'), 6, 1.6);
+    tune(mats.concrete, tryTex('tex_concrete'), 3, 3);
+    tune(mats.ceiling, tryTex('tex_ceiling'), 3, 3);
+    tune(mats.floor, tryTex('tex_lino'), 8, 40);
+    const rust = tryTex('tex_rust');
+    if (rust) {
+      mats.rust.albedoTexture = rust;
+      rust.uScale = 1; rust.vScale = 1;
+      rust.anisotropicFilteringLevel = 8;
+      rust.gammaSpace = true;
+      mats.rustDark.albedoTexture = rust;
+    }
+  }
+
+  /** Quadros/cartazes gerados pendurados nas paredes + prontuario na mesa. */
+  private applyWallArtifacts(manifest: Record<string, string> | null): void {
+    if (!manifest) return;
+    const scene = this.scene;
+    const world = this.world.flickerRoot;
+    const posters: Array<{ key: string; x: number; y: number; z: number; ry: number; w: number; h: number }> = [
+      { key: 'img_poster1', x: -1.58, y: 1.9, z: 4, ry: Math.PI / 2, w: 0.7, h: 0.95 },
+      { key: 'img_poster2', x: 1.58, y: 1.9, z: 10, ry: -Math.PI / 2, w: 0.6, h: 0.8 },
+      { key: 'img_poster3', x: -12.48, y: 1.9, z: 11, ry: Math.PI / 2, w: 0.8, h: 1.0 },
+      { key: 'img_poster4', x: 11.48, y: 1.9, z: 30.5, ry: -Math.PI / 2, w: 0.7, h: 0.9 },
+      { key: 'img_poster5', x: -1.58, y: 1.85, z: 24, ry: Math.PI / 2, w: 0.55, h: 0.75 },
+    ];
+    for (const p of posters) {
+      const file = manifest[p.key];
+      if (!file) continue;
+      const url = '/' + file;
+      const plane = MeshBuilder.CreatePlane('poster_' + p.key, { width: p.w, height: p.h }, scene);
+      plane.position.set(p.x, p.y, p.z);
+      plane.rotation.y = p.ry;
+      const mat = new StandardMaterial('posterMat_' + p.key, scene);
+      const tex = new Texture(url, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE,
+        undefined, () => { plane.dispose(); mat.dispose(); });
+      mat.diffuseTexture = tex;
+      mat.specularColor = Color3.Black();
+      mat.emissiveColor = new Color3(0.16, 0.15, 0.14); // levemente visivel no escuro
+      mat.maxSimultaneousLights = 6;
+      plane.material = mat;
+      plane.parent = world;
+      // moldura simples
+      const frame = MeshBuilder.CreateBox('posterFrame_' + p.key, { width: p.w + 0.06, height: p.h + 0.06, depth: 0.03 }, scene);
+      frame.position.set(p.x + Math.sin(p.ry) * -0.02, p.y, p.z + Math.cos(p.ry) * -0.02);
+      frame.rotation.y = p.ry;
+      frame.parent = world;
+    }
+    // prontuario sobre a mesa de autofia
+    const chartFile = manifest['img_chart'];
+    if (chartFile) {
+      const plane = MeshBuilder.CreatePlane('chart', { width: 0.24, height: 0.32 }, this.scene);
+      plane.position.set(-6.6, 0.955, 13.2);
+      plane.rotation.x = Math.PI / 2;
+      plane.rotation.z = 0.7;
+      const mat = new StandardMaterial('chartMat', scene);
+      mat.diffuseTexture = new Texture('/' + chartFile, scene);
+      mat.specularColor = Color3.Black();
+      mat.maxSimultaneousLights = 6;
+      plane.material = mat;
+      plane.parent = world;
+    }
+  }
+
+  /** Substitui props procedurais pelos GLB quando existirem. */
+  private async applyModels(manifest: Record<string, string> | null): Promise<void> {
+    if (!manifest) return;
+    const scene = this.scene;
+    const world = this.world;
+    // alvos: node do world + placement por id de props ja posicionados
+    const targets: Array<{
+      nodeId: string; placement: Parameters<typeof placeModel>[2];
+      procedural: () => void; // recria o procedural se o GLB falhar
+    }> = [];
+
+    // acha os TransformNodes criados no world pelos ids usados em world.ts
+    const byName = (n: string) => scene.transformNodes.find(t => t.name === n);
+
+    // cadeira de rodas do necropsio (wcM) e do quarto (wcW)
+    for (const nid of ['wcM', 'wcW']) {
+      const node = byName(nid);
+      if (!node) continue;
+      targets.push({
+        nodeId: nid,
+        placement: { id: nid, model: 'mdl_wheelchair', targetHeight: 1.0, collide: true },
+        procedural: () => {}, // o procedural ja foi criado em buildWorld
+      });
+    }
+    // macas (gurneyM0/1 no necropsio, gurneyW no quarto)
+    for (const nid of ['gurneyM0', 'gurneyM1', 'gurneyW']) {
+      const node = byName(nid);
+      if (!node) continue;
+      targets.push({
+        nodeId: nid,
+        placement: { id: nid, model: 'mdl_gurney', targetLength: 1.9, collide: true },
+        procedural: () => {},
+      });
+    }
+    // camas do quarto
+    for (let i = 0; i < 5; i++) {
+      const node = byName('bedW' + i);
+      if (!node) continue;
+      targets.push({
+        nodeId: 'bedW' + i,
+        placement: { id: 'bedW' + i, model: 'mdl_bed', targetLength: 2.0, collide: true },
+        procedural: () => {},
+      });
+    }
+    // mesa de autofia
+    const at = byName('autopsyT');
+    if (at) targets.push({ nodeId: 'autopsyT', placement: { id: 'autopsyT', model: 'mdl_autopsy', targetLength: 2.0 }, procedural: () => {} });
+    // suportes de soro
+    for (const nid of ['ivM1', 'ivM2', 'ivW']) {
+      const node = byName(nid);
+      if (!node) continue;
+      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_ivstand', targetHeight: 1.8 }, procedural: () => {} });
+    }
+    // cadeiras do quarto
+    for (const nid of ['chW2']) {
+      const node = byName(nid);
+      if (!node) continue;
+      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_chair', targetHeight: 0.9 }, procedural: () => {} });
+    }
+
+    for (const t of targets) {
+      const node = byName(t.nodeId);
+      if (!node) continue;
+      const res = await placeModel(scene, node, t.placement, manifest);
+      if (!res) continue; // mantem o procedural que ja esta la
+      // liga o GLB a sombra/colisao existentes
+      for (const m of res.meshes) {
+        if (m instanceof Mesh) {
+          if (this.flashShadow) this.flashShadow.addShadowCaster(m, false);
+          world.casters.push(m);
+        }
+      }
+      if (res.collider) world.colliders.push(res.collider);
+      // desativa o procedural (mantem como fallback: reativar = setEnabled(true))
+      const glbContainer = scene.transformNodes.find(n => n.name === t.nodeId + '_glb');
+      if (glbContainer) {
+        for (const child of node.getChildMeshes()) {
+          if (child.parent === node) child.setEnabled(false);
+        }
+      }
+    }
+  }
+
+  private flashShadow: ShadowGenerator | null = null;
 
   private buildScene(): void {
     const scene = this.scene;
@@ -146,6 +373,7 @@ export class Game {
     flShadow.setDarkness(0.35);
     flShadow.bias = 0.0008;
     for (const m of this.world.casters) flShadow.addShadowCaster(m, false);
+    this.flashShadow = flShadow;
     this.flashlight = fl;
     this.flashlightOn = true;
 
@@ -197,8 +425,49 @@ export class Game {
     this.menuEl.addEventListener('click', () => this.begin());
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (!locked && this.started) this.menuEl.classList.remove('hidden');
-      if (locked) this.menuEl.classList.add('hidden');
+      if (!locked && this.started) {
+        this.menuEl.classList.remove('hidden');
+        this.audio.setPaused(true);
+      }
+      if (locked) {
+        this.menuEl.classList.add('hidden');
+        this.audio.setPaused(false);
+      }
+    });
+    this.setupTitleArt();
+    this.setupVolumeControl();
+  }
+
+  /** Usa a arte do titulo (Krea) como fundo do menu, se existir. */
+  private setupTitleArt(): void {
+    fetch('/assets/manifest.json')
+      .then(r => (r.ok ? r.json() : null))
+      .then((data: { assets?: Array<{ id: string; arquivo: string; status: string }> } | null) => {
+        const art = data?.assets?.find(a => a.id === 'img_title' && a.status === 'ok');
+        if (!art) return;
+        this.menuEl.style.background =
+          `linear-gradient(rgba(5,3,4,0.55), rgba(0,0,0,0.85)), url('/${art.arquivo}') center/cover no-repeat`;
+      })
+      .catch(() => { /* menu mantem o gradiente */ });
+  }
+
+  /** Controles de volume no menu (M muda mudo/normal; botao +/- ajusta). */
+  private setupVolumeControl(): void {
+    const hint = this.menuEl.querySelector<HTMLElement>('.hint');
+    if (!hint) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'vol';
+    wrap.innerHTML =
+      '<button class="vbtn" data-d="-0.1">VOLUME -</button>' +
+      '<span class="vlbl">VOLUME</span>' +
+      '<button class="vbtn" data-d="0.1">VOLUME +</button>';
+    hint.after(wrap);
+    wrap.addEventListener('click', e => {
+      e.stopPropagation(); // nao inicia o jogo
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('.vbtn');
+      if (!btn) return;
+      const d = parseFloat(btn.dataset.d || '0');
+      this.audio.setVolume(this.audio.currentVolume() + d);
     });
   }
 
@@ -255,9 +524,19 @@ export class Game {
     if (move.lengthSquared() > 0 && document.pointerLockElement === this.canvas) {
       const bob = Math.sin(this.clock * (sprint ? 13 : 8)) * (sprint ? 0.02 : 0.012);
       cam.position.y = 1.62 + bob;
+      // passos sincronizados com o balancear (uma etapa por ciclo de bob)
+      const phase = Math.sin(this.clock * (sprint ? 13 : 8));
+      if (this.lastBobPhase !== undefined && this.lastBobPhase > 0 && phase <= 0) {
+        this.audio.footstep(true, sprint, cam.position);
+      }
+      this.lastBobPhase = phase;
     } else {
       cam.position.y += (1.62 - cam.position.y) * 0.2;
+      this.lastBobPhase = undefined;
     }
+
+    // SFX posicionais ambiente (arquivos gerados, se existirem)
+    this.audio.tick(dt, cam.position);
 
     // --- culling de luzes por distancia + flicker/pulso como escala --------------
     // o LightDirector decide quais luzes vao ao shader (com fade suave e

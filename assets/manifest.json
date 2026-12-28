@@ -1,0 +1,220 @@
+{
+  "assets": [
+    {
+      "id": "tex_tile",
+      "tipo": "texture",
+      "arquivo": "assets/textures/tile.jpg",
+      "status": "ok",
+      "tamanho": 192297
+    },
+    {
+      "id": "tex_wall_peeling",
+      "tipo": "texture",
+      "arquivo": "assets/textures/wall_peeling.jpg",
+      "status": "ok",
+      "tamanho": 178499
+    },
+    {
+      "id": "tex_concrete",
+      "tipo": "texture",
+      "arquivo": "assets/textures/concrete.jpg",
+      "status": "ok",
+      "tamanho": 194269
+    },
+    {
+      "id": "tex_lino",
+      "tipo": "texture",
+      "arquivo": "assets/textures/linoleum.jpg",
+      "status": "ok",
+      "tamanho": 224212
+    },
+    {
+      "id": "tex_rust",
+      "tipo": "texture",
+      "arquivo": "assets/textures/rust.jpg",
+      "status": "ok",
+      "tamanho": 273820
+    },
+    {
+      "id": "tex_damp",
+      "tipo": "texture",
+      "arquivo": "assets/textures/damp_stains.jpg",
+      "status": "ok",
+      "tamanho": 152273
+    },
+    {
+      "id": "tex_ceiling",
+      "tipo": "texture",
+      "arquivo": "assets/textures/ceiling_tiles.jpg",
+      "status": "ok",
+      "tamanho": 213669
+    },
+    {
+      "id": "mdl_wheelchair",
+      "tipo": "model",
+      "arquivo": "assets/models/wheelchair.glb",
+      "status": "ok",
+      "tamanho": 13516328
+    },
+    {
+      "id": "mdl_gurney",
+      "tipo": "model",
+      "arquivo": "assets/models/gurney.glb",
+      "status": "ok",
+      "tamanho": 11724216
+    },
+    {
+      "id": "mdl_bed",
+      "tipo": "model",
+      "arquivo": "assets/models/hospital_bed.glb",
+      "status": "ok",
+      "tamanho": 12836932
+    },
+    {
+      "id": "mdl_autopsy",
+      "tipo": "model",
+      "arquivo": "assets/models/autopsy_table.glb",
+      "status": "ok",
+      "tamanho": 9375816
+    },
+    {
+      "id": "mdl_ivstand",
+      "tipo": "model",
+      "arquivo": "assets/models/iv_stand.glb",
+      "status": "ok",
+      "tamanho": 9274824
+    },
+    {
+      "id": "mdl_cabinet",
+      "tipo": "model",
+      "arquivo": "assets/models/medicine_cabinet.glb",
+      "status": "ok",
+      "tamanho": 8325416
+    },
+    {
+      "id": "mdl_cart",
+      "tipo": "model",
+      "arquivo": "assets/models/medical_cart.glb",
+      "status": "ok",
+      "tamanho": 13473648
+    },
+    {
+      "id": "mdl_chair",
+      "tipo": "model",
+      "arquivo": "assets/models/old_chair.glb",
+      "status": "ok",
+      "tamanho": 11289564
+    },
+    {
+      "id": "mdl_drawer",
+      "tipo": "model",
+      "arquivo": "assets/models/cold_drawer.glb",
+      "status": "ok",
+      "tamanho": 10268464
+    },
+    {
+      "id": "mdl_body",
+      "tipo": "model",
+      "arquivo": "covered_body.glb",
+      "status": "ok",
+      "tamanho": 6079396
+    },
+    {
+      "id": "img_poster1",
+      "tipo": "image",
+      "arquivo": "assets/images/poster_hygiene.jpg",
+      "status": "ok",
+      "tamanho": 1511290
+    },
+    {
+      "id": "img_poster2",
+      "tipo": "image",
+      "arquivo": "assets/images/poster_notice.jpg",
+      "status": "ok",
+      "tamanho": 1322109
+    },
+    {
+      "id": "img_poster3",
+      "tipo": "image",
+      "arquivo": "assets/images/poster_anatomy.jpg",
+      "status": "ok",
+      "tamanho": 1466809
+    },
+    {
+      "id": "img_poster4",
+      "tipo": "image",
+      "arquivo": "assets/images/poster_saint.jpg",
+      "status": "ok",
+      "tamanho": 1345601
+    },
+    {
+      "id": "img_poster5",
+      "tipo": "image",
+      "arquivo": "assets/images/poster_warning.jpg",
+      "status": "ok",
+      "tamanho": 1480763
+    },
+    {
+      "id": "img_title",
+      "tipo": "image",
+      "arquivo": "assets/images/title_art.jpg",
+      "status": "ok",
+      "tamanho": 1107976
+    },
+    {
+      "id": "img_chart",
+      "tipo": "image",
+      "arquivo": "assets/images/patient_chart.jpg",
+      "status": "ok",
+      "tamanho": 1253100
+    },
+    {
+      "id": "aud_door",
+      "tipo": "audio",
+      "arquivo": "door_creak.mp3",
+      "status": "ok"
+    },
+    {
+      "id": "aud_drip",
+      "tipo": "audio",
+      "arquivo": "drip.mp3",
+      "status": "ok"
+    },
+    {
+      "id": "aud_hum",
+      "tipo": "audio",
+      "arquivo": "fluorescent_hum.mp3",
+      "status": "ok"
+    },
+    {
+      "id": "aud_steps",
+      "tipo": "audio",
+      "arquivo": "footsteps.mp3",
+      "status": "ok"
+    },
+    {
+      "id": "aud_breath",
+      "tipo": "audio",
+      "arquivo": "breath.mp3",
+      "status": "ok"
+    },
+    {
+      "id": "aud_wind",
+      "tipo": "audio",
+      "arquivo": "wind_corridor.mp3",
+      "status": "ok"
+    },
+    {
+      "id": "aud_metal",
+      "tipo": "audio",
+      "arquivo": "metal_bang.mp3",
+      "status": "ok"
+    },
+    {
+      "id": "aud_music",
+      "tipo": "audio",
+      "arquivo": "theme_loop.mp3",
+      "status": "ok"
+    }
+  ]
+}

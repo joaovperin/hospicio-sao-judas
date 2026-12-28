@@ -45,6 +45,34 @@
       font-size: 12px; letter-spacing: 0.15em; pointer-events: none;
       font-family: 'Courier New', monospace; text-shadow: 0 0 4px #000;
     }
+    #loading {
+      position: absolute; inset: 0; z-index: 20; background: #050304;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #7d746a; font-family: 'Courier New', monospace;
+      transition: opacity 0.8s ease;
+    }
+    #loading.done { opacity: 0; pointer-events: none; }
+    #loading .load-title {
+      font-size: clamp(20px, 4vw, 40px); letter-spacing: 0.3em; color: #7d1f1f;
+      text-shadow: 0 0 14px rgba(140, 20, 20, 0.5); margin-bottom: 28px;
+    }
+    #loading .load-bar {
+      width: min(420px, 70vw); height: 6px; background: #1a1512;
+      border: 1px solid #3a332e; overflow: hidden;
+    }
+    #loading .load-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #5a1616, #8c2a20);
+      transition: width 0.35s ease;
+    }
+    #loading .load-msg { margin-top: 14px; font-size: 12px; letter-spacing: 0.2em; color: #575049; }
+    #menu .vol { margin-top: 18px; display: flex; gap: 14px; align-items: center; }
+    #menu .vbtn {
+      font-family: 'Courier New', monospace; font-size: 11px; letter-spacing: 0.15em;
+      color: #6f665c; background: rgba(20, 14, 12, 0.7); border: 1px solid #3a332e;
+      padding: 6px 12px; cursor: pointer;
+    }
+    #menu .vbtn:hover { color: #b8b0a8; border-color: #5a524a; }
+    #menu .vlbl { font-size: 10px; letter-spacing: 0.25em; color: #4d4844; }
   </style>
 </head>
 <body>
