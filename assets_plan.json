@@ -1,37 +1,241 @@
 [
-  {"id": "tex_tile", "tipo": "texture", "destino": "tile.jpg", "prompt": "seamless tileable texture, dirty cracked white hospital wall tiles, grimy grout lines, chipped ceramic, mold and rust stains, flat, top-down view, no perspective, no objects"},
-  {"id": "tex_wall_peeling", "tipo": "texture", "destino": "wall_peeling.jpg", "prompt": "seamless tileable texture, peeling dark green hospital paint on plaster wall, flakes and cracks, damp stains, flat, top-down view, no perspective, no objects"},
-  {"id": "tex_concrete", "tipo": "texture", "destino": "concrete.jpg", "prompt": "seamless tileable texture, stained gray concrete wall with cracks and water damage, flat, top-down view, no perspective, no objects"},
-  {"id": "tex_lino", "tipo": "texture", "destino": "linoleum.jpg", "prompt": "seamless tileable texture, old worn dark linoleum hospital floor, scuffed, cracked vinyl tiles, dirty, flat, top-down view, no perspective, no objects"},
-  {"id": "tex_rust", "tipo": "texture", "destino": "rust.jpg", "prompt": "seamless tileable texture, rusted metal surface with orange and brown corrosion flakes, scratched painted steel, flat, top-down view, no perspective, no objects"},
-  {"id": "tex_damp", "tipo": "texture", "destino": "damp_stains.jpg", "prompt": "seamless tileable texture, dark water damp stains and mold on old plaster wall, dripping marks, flat, top-down view, no perspective, no objects"},
-  {"id": "tex_ceiling", "tipo": "texture", "destino": "ceiling_tiles.jpg", "prompt": "seamless tileable texture, old ceiling drop panels, water stained yellowed tiles, missing pieces, dark gaps, flat, top-down view, no perspective, no objects"},
-
-  {"id": "img_poster1", "tipo": "image", "destino": "poster_hygiene.jpg", "prompt": "aged vintage 1970s hospital hygiene propaganda poster, faded yellowed paper, old typography, dark horror atmosphere, worn edges, water stains, grungy"},
-  {"id": "img_poster2", "tipo": "image", "destino": "poster_notice.jpg", "prompt": "aged vintage hospital notice poster on wall, faded paper, cryptic dark message, peeling, horror atmosphere, dim lighting"},
-  {"id": "img_poster3", "tipo": "image", "destino": "poster_anatomy.jpg", "prompt": "old faded vintage anatomical hospital chart poster, dark horror tone, yellowed stained paper, cracked wall behind"},
-  {"id": "img_poster4", "tipo": "image", "destino": "poster_saint.jpg", "prompt": "aged dark religious painting of a saint in an old hospital corridor frame style, cracked varnish, horror atmosphere, candlelight"},
-  {"id": "img_poster5", "tipo": "image", "destino": "poster_warning.jpg", "prompt": "creepy vintage asylum warning sign poster, faded red stamp on old paper, horror atmosphere, grungy wall"},
-  {"id": "img_title", "tipo": "image", "destino": "title_art.jpg", "aspect": "16:9 (Widescreen)", "prompt": "dark horror video game title key art, abandoned brazilian mental asylum corridor at night, flickering fluorescent light, wheelchair silhouette, ominous fog, cinematic, muted desaturated colors with deep red accent, the words HOSPICIO SAO JUDAS in distressed serif letters"},
-  {"id": "img_chart", "tipo": "image", "destino": "patient_chart.jpg", "prompt": "old 1970s psychiatric patient chart paper on desk, typed text, stains, coffee ring, dark moody lighting, top-down view"},
-
-  {"id": "mdl_wheelchair", "tipo": "model", "destino": "wheelchair.glb", "prompt_imagem": "single old rusty wheelchair, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_gurney", "tipo": "model", "destino": "gurney.glb", "prompt_imagem": "single old hospital gurney stretcher with wheels, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_bed", "tipo": "model", "destino": "hospital_bed.glb", "prompt_imagem": "single old rusty metal hospital bed with mattress, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_autopsy", "tipo": "model", "destino": "autopsy_table.glb", "prompt_imagem": "single stainless steel autopsy table slab, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_ivstand", "tipo": "model", "destino": "iv_stand.glb", "prompt_imagem": "single hospital IV drip stand with bag, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_cabinet", "tipo": "model", "destino": "medicine_cabinet.glb", "prompt_imagem": "single old metal medicine cabinet with glass doors, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_cart", "tipo": "model", "destino": "medical_cart.glb", "prompt_imagem": "single old medical trolley cart with shelves and wheels, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_chair", "tipo": "model", "destino": "old_chair.glb", "prompt_imagem": "single old worn wooden chair, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_drawer", "tipo": "model", "destino": "cold_drawer.glb", "prompt_imagem": "single metal morgue cold storage drawer unit, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"},
-  {"id": "mdl_body", "tipo": "model", "destino": "covered_body.glb", "prompt_imagem": "single human body shape covered by a white sheet lying on a table, only the form under the cloth visible, no gore, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, horror"},
-
-  {"id": "aud_door", "tipo": "audio", "destino": "door_creak.mp3", "prompt": "heavy wooden door creaking slowly open, empty hospital, reverb", "categoria": "SFX", "duracao": 5},
-  {"id": "aud_drip", "tipo": "audio", "destino": "drip.mp3", "prompt": "water dripping slowly into a puddle, empty hospital, reverb, isolated", "categoria": "SFX", "duracao": 5},
-  {"id": "aud_hum", "tipo": "audio", "destino": "fluorescent_hum.mp3", "prompt": "buzzing flickering fluorescent light tube, electrical hum, quiet room", "categoria": "SFX", "duracao": 6},
-  {"id": "aud_steps", "tipo": "audio", "destino": "footsteps.mp3", "prompt": "slow footsteps walking on tile floor, empty corridor, reverb, isolated", "categoria": "SFX", "duracao": 6},
-  {"id": "aud_breath", "tipo": "audio", "destino": "breath.mp3", "prompt": "distant slow breathing, eerie, empty hospital corridor, reverb", "categoria": "SFX", "duracao": 7},
-  {"id": "aud_wind", "tipo": "audio", "destino": "wind_corridor.mp3", "prompt": "cold wind howling through an empty hospital corridor, doors rattling faintly, eerie", "categoria": "SFX", "duracao": 8},
-  {"id": "aud_metal", "tipo": "audio", "destino": "metal_bang.mp3", "prompt": "distant metallic banging sound, echoing through empty building, isolated, horror", "categoria": "SFX", "duracao": 5},
-  {"id": "aud_music", "tipo": "audio", "destino": "theme_loop.mp3", "prompt": "dark ambient horror drone, slow unsettling piano notes, low strings, sparse eerie atmosphere, loopable, no drums", "categoria": "Music", "duracao": 60}
+  {
+    "id": "tex_tile",
+    "tipo": "texture",
+    "destino": "tile.jpg",
+    "prompt": "seamless tileable texture, dirty cracked white hospital wall tiles, grimy grout lines, chipped ceramic, mold and rust stains, flat, top-down view, no perspective, no objects"
+  },
+  {
+    "id": "tex_wall_peeling",
+    "tipo": "texture",
+    "destino": "wall_peeling.jpg",
+    "prompt": "seamless tileable texture, peeling dark green hospital paint on plaster wall, flakes and cracks, damp stains, flat, top-down view, no perspective, no objects"
+  },
+  {
+    "id": "tex_concrete",
+    "tipo": "texture",
+    "destino": "concrete.jpg",
+    "prompt": "seamless tileable texture, stained gray concrete wall with cracks and water damage, flat, top-down view, no perspective, no objects"
+  },
+  {
+    "id": "tex_lino",
+    "tipo": "texture",
+    "destino": "linoleum.jpg",
+    "prompt": "seamless tileable texture, old worn dark linoleum hospital floor, scuffed, cracked vinyl tiles, dirty, flat, top-down view, no perspective, no objects"
+  },
+  {
+    "id": "tex_rust",
+    "tipo": "texture",
+    "destino": "rust.jpg",
+    "prompt": "seamless tileable texture, rusted metal surface with orange and brown corrosion flakes, scratched painted steel, flat, top-down view, no perspective, no objects"
+  },
+  {
+    "id": "tex_damp",
+    "tipo": "texture",
+    "destino": "damp_stains.jpg",
+    "prompt": "seamless tileable texture, dark water damp stains and mold on old plaster wall, dripping marks, flat, top-down view, no perspective, no objects"
+  },
+  {
+    "id": "tex_ceiling",
+    "tipo": "texture",
+    "destino": "ceiling_tiles.jpg",
+    "prompt": "seamless tileable texture, old ceiling drop panels, water stained yellowed tiles, missing pieces, dark gaps, flat, top-down view, no perspective, no objects"
+  },
+  {
+    "id": "img_poster1",
+    "tipo": "image",
+    "destino": "poster_hygiene.jpg",
+    "prompt": "aged vintage 1970s hospital hygiene propaganda poster, faded yellowed paper, old typography, dark horror atmosphere, worn edges, water stains, grungy"
+  },
+  {
+    "id": "img_poster2",
+    "tipo": "image",
+    "destino": "poster_notice.jpg",
+    "prompt": "aged vintage hospital notice poster on wall, faded paper, cryptic dark message, peeling, horror atmosphere, dim lighting"
+  },
+  {
+    "id": "img_poster3",
+    "tipo": "image",
+    "destino": "poster_anatomy.jpg",
+    "prompt": "old faded vintage anatomical hospital chart poster, dark horror tone, yellowed stained paper, cracked wall behind"
+  },
+  {
+    "id": "img_poster4",
+    "tipo": "image",
+    "destino": "poster_saint.jpg",
+    "prompt": "aged dark religious painting of a saint in an old hospital corridor frame style, cracked varnish, horror atmosphere, candlelight"
+  },
+  {
+    "id": "img_poster5",
+    "tipo": "image",
+    "destino": "poster_warning.jpg",
+    "prompt": "creepy vintage asylum warning sign poster, faded red stamp on old paper, horror atmosphere, grungy wall"
+  },
+  {
+    "id": "img_title",
+    "tipo": "image",
+    "destino": "title_art.jpg",
+    "aspect": "16:9 (Widescreen)",
+    "prompt": "dark horror video game title key art, abandoned brazilian mental asylum corridor at night, flickering fluorescent light, wheelchair silhouette, ominous fog, cinematic, muted desaturated colors with deep red accent, the words HOSPICIO SAO JUDAS in distressed serif letters"
+  },
+  {
+    "id": "img_chart",
+    "tipo": "image",
+    "destino": "patient_chart.jpg",
+    "prompt": "old 1970s psychiatric patient chart paper on desk, typed text, stains, coffee ring, dark moody lighting, top-down view"
+  },
+  {
+    "id": "mdl_wheelchair",
+    "tipo": "model",
+    "destino": "wheelchair.glb",
+    "prompt_imagem": "single old rusty wheelchair, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_gurney",
+    "tipo": "model",
+    "destino": "gurney.glb",
+    "prompt_imagem": "single old hospital gurney stretcher with wheels, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_bed",
+    "tipo": "model",
+    "destino": "hospital_bed.glb",
+    "prompt_imagem": "single old rusty metal hospital bed with mattress, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_autopsy",
+    "tipo": "model",
+    "destino": "autopsy_table.glb",
+    "prompt_imagem": "single stainless steel autopsy table slab, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_ivstand",
+    "tipo": "model",
+    "destino": "iv_stand.glb",
+    "prompt_imagem": "single hospital IV drip stand with bag, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_cabinet",
+    "tipo": "model",
+    "destino": "medicine_cabinet.glb",
+    "prompt_imagem": "single old metal medicine cabinet with glass doors, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_cart",
+    "tipo": "model",
+    "destino": "medical_cart.glb",
+    "prompt_imagem": "single old medical trolley cart with shelves and wheels, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_chair",
+    "tipo": "model",
+    "destino": "old_chair.glb",
+    "prompt_imagem": "single old worn wooden chair, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_drawer",
+    "tipo": "model",
+    "destino": "cold_drawer.glb",
+    "prompt_imagem": "single metal morgue cold storage drawer unit, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, rusty, horror"
+  },
+  {
+    "id": "mdl_body",
+    "tipo": "model",
+    "destino": "covered_body.glb",
+    "prompt_imagem": "single human body shape covered by a white sheet lying on a table, only the form under the cloth visible, no gore, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, horror"
+  },
+  {
+    "id": "aud_door",
+    "tipo": "audio",
+    "destino": "door_creak.mp3",
+    "prompt": "heavy wooden door creaking slowly open, empty hospital, reverb",
+    "categoria": "SFX",
+    "duracao": 5
+  },
+  {
+    "id": "aud_drip",
+    "tipo": "audio",
+    "destino": "drip.mp3",
+    "prompt": "water dripping slowly into a puddle, empty hospital, reverb, isolated",
+    "categoria": "SFX",
+    "duracao": 5
+  },
+  {
+    "id": "aud_hum",
+    "tipo": "audio",
+    "destino": "fluorescent_hum.mp3",
+    "prompt": "buzzing flickering fluorescent light tube, electrical hum, quiet room",
+    "categoria": "SFX",
+    "duracao": 6
+  },
+  {
+    "id": "aud_steps",
+    "tipo": "audio",
+    "destino": "footsteps.mp3",
+    "prompt": "slow footsteps walking on tile floor, empty corridor, reverb, isolated",
+    "categoria": "SFX",
+    "duracao": 6
+  },
+  {
+    "id": "aud_breath",
+    "tipo": "audio",
+    "destino": "breath.mp3",
+    "prompt": "distant slow breathing, eerie, empty hospital corridor, reverb",
+    "categoria": "SFX",
+    "duracao": 7
+  },
+  {
+    "id": "aud_wind",
+    "tipo": "audio",
+    "destino": "wind_corridor.mp3",
+    "prompt": "cold wind howling through an empty hospital corridor, doors rattling faintly, eerie",
+    "categoria": "SFX",
+    "duracao": 8
+  },
+  {
+    "id": "aud_metal",
+    "tipo": "audio",
+    "destino": "metal_bang.mp3",
+    "prompt": "distant metallic banging sound, echoing through empty building, isolated, horror",
+    "categoria": "SFX",
+    "duracao": 5
+  },
+  {
+    "id": "aud_music",
+    "tipo": "audio",
+    "destino": "theme_loop.mp3",
+    "prompt": "dark ambient horror drone, slow unsettling piano notes, low strings, sparse eerie atmosphere, loopable, no drums",
+    "categoria": "Music",
+    "duracao": 60
+  },
+  {
+    "id": "gore_body",
+    "tipo": "model",
+    "destino": "gore_body.glb",
+    "prompt_imagem": "single corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, whole body lying flat, arms at sides, bloody wound on torso, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, abandoned, horror"
+  },
+  {
+    "id": "gore_head",
+    "tipo": "model",
+    "destino": "gore_head.glb",
+    "prompt_imagem": "single severed human head, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, closed eyes, neck cut with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+  },
+  {
+    "id": "gore_arm",
+    "tipo": "model",
+    "destino": "gore_arm.glb",
+    "prompt_imagem": "single severed human arm, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, sleeve of linen gown on the shoulder, cut edge with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+  },
+  {
+    "id": "gore_leg",
+    "tipo": "model",
+    "destino": "gore_leg.glb",
+    "prompt_imagem": "single severed human leg, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, trouser leg of gray hospital pants, cut edge with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+  },
+  {
+    "id": "gore_torso",
+    "tipo": "model",
+    "destino": "gore_torso.glb",
+    "prompt_imagem": "single human torso without head and limbs, corpse of a 1970s hospital patient, pale gray skin, dirty white linen patient gown, dried dark red blood, cadaver, open bloody chest cavity with stylized organs, cut edges with dried blood, centered, full object visible, plain light gray background, studio lighting, three-quarter view, photorealistic, horror"
+  }
 ]

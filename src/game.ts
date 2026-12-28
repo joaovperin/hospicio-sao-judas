@@ -8,6 +8,10 @@ import { buildWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
 import { LightDirector } from './lightDirector';
 import { loadManifest, placeModel, assetTexture } from './assets';
+import {
+  placeGore, loadGoreLevel, saveGoreLevel, nextGoreLevel,
+} from './gore';
+import type { GoreLevel } from './gore';
 import type { Mats } from './materials';
 
 // ---------------------------------------------------------------------------
@@ -23,7 +27,9 @@ export class Game {
   private camera!: UniversalCamera;
   private audio = new HorrorAudio();
   private flashlight!: SpotLight;
-  private flashlightOn = true;
+  private flashlightOn = false;
+  // gore level escolhido no menu (persistido em localStorage)
+  private goreLevel: GoreLevel = loadGoreLevel();
   private pipeline!: DefaultRenderingPipeline;
   private dustPS!: ParticleSystem;
   private dripPS!: ParticleSystem;
@@ -148,7 +154,7 @@ export class Game {
 
   /** Aplica os assets gerados pelo ComfyUI; cada um com fallback procedural. */
   private async loadGeneratedAssets(): Promise<void> {
-    const steps = 8;
+    const steps = 9;
     const next = (label: string) => {
       this.loadStep++;
       this.showLoading(this.loadStep / steps, label);
@@ -160,6 +166,13 @@ export class Game {
     this.applyWallArtifacts(manifest);
     next('objetos 3D...');
     await this.applyModels(manifest);
+    next('espetaculo...');
+    // gore: depende do nivel escolhido no menu (NO so tem gotas no chao)
+    const gore = await placeGore(this.scene, this.world.flickerRoot, this.world.mats, this.goreLevel, manifest);
+    if (this.flashShadow) {
+      for (const m of gore.meshes) this.flashShadow.addShadowCaster(m, false);
+      this.world.casters.push(...gore.meshes);
+    }
     next('som...');
     this.audio.loadFiles(manifest);
     // pre-compila os shaders (PBR, sombras, pos-processamento) para nao travar
@@ -586,6 +599,25 @@ export class Game {
       this.audio.setVolume(this.audio.currentVolume() + d);
     });
     this.setupFpsToggle(wrap);
+    this.setupGoreToggle(wrap);
+  }
+
+  /** Botao GORE LEVEL: cicla NO -> SMALL -> MEDIUM -> FULL (persistido). */
+  private setupGoreToggle(anchor: HTMLElement): void {
+    const btn = document.createElement('button');
+    btn.className = 'vbtn';
+    btn.id = 'goreToggle';
+    const updateLabel = () => {
+      btn.textContent = `GORE: ${this.goreLevel}`;
+    };
+    updateLabel();
+    btn.addEventListener('click', e => {
+      e.stopPropagation(); // nao inicia o jogo
+      this.goreLevel = nextGoreLevel(this.goreLevel);
+      saveGoreLevel(this.goreLevel);
+      updateLabel();
+    });
+    anchor.after(btn);
   }
 
   /** Botao para alternar 60 FPS <-> sem limite (para ver ate onde vai). */

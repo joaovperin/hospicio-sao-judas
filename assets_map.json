@@ -194,11 +194,41 @@
       "bytes": 1737639,
       "sha256": "5b4c20dc6a3f5eb6dc5e4b9f0f58d7781421d30fdcc0c473f522f5da16743896"
     },
+    "assets/models/gore_body.glb": {
+      "id": "gore_body",
+      "tipo": "model",
+      "bytes": 9079060,
+      "sha256": "fbc6c869fa456f836db1edc3886e55ddb37bb4a7dce61562ef31150f36d33431"
+    },
+    "assets/models/gore_head.glb": {
+      "id": "gore_head",
+      "tipo": "model",
+      "bytes": 7750172,
+      "sha256": "a65d95b72d8178bd638399f3120d6435591c06ab5e02b1cbb4e68e133e60746d"
+    },
+    "assets/models/gore_arm.glb": {
+      "id": "gore_arm",
+      "tipo": "model",
+      "bytes": 8352500,
+      "sha256": "45105ecb07bbcb8b959b7209aedf5b4b0cacf000e4491b884e30c208da396b7b"
+    },
+    "assets/models/gore_leg.glb": {
+      "id": "gore_leg",
+      "tipo": "model",
+      "bytes": 7570184,
+      "sha256": "dafc81d4285558fc4a3ddf905e41185f5046bd07d6b2a3880ac364ffb719f353"
+    },
+    "assets/models/gore_torso.glb": {
+      "id": "gore_torso",
+      "tipo": "model",
+      "bytes": 8602804,
+      "sha256": "d10c44a6dded4906ba7c527b664094406b4ba498da2e180cfd5b16b2fca62ed8"
+    },
     "assets/manifest.json": {
       "id": "_manifest",
       "tipo": "meta",
-      "bytes": 5112,
-      "sha256": "3fb0131907357e607dd99061d5acd2d0bee2d9390a7646e51478319074619cb8"
+      "bytes": 5925,
+      "sha256": "46a46fe6f45d2b0f329f0d84f6e23a4ae800c47b85cf5035f80987d2e9bae3ff"
     }
   }
 }
