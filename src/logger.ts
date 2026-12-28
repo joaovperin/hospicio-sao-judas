@@ -61,21 +61,13 @@ export function initLogger(): void {
     if (saved === 'debug' || saved === 'info') level = saved === 'debug' ? LogLevel.DEBUG : LogLevel.INFO;
   } catch { /* localStorage indisponivel */ }
   Log.level = level;
-  Log.addAppender(new ConsoleAppenderCompat());
+  // NO browser usamos o ConsoleLogAppender PADRAO do gudang: ele loga via
+  // console.log/warn/error com a mensagem crua, e o console do navegador
+  // identifica o level pelo proprio metodo chamado (facil de filtrar).
+  // No Electron adicionamos o appender de arquivo (IPC -> main).
   if (isElectron() && hasIpc()) {
     Log.addAppender(new ElectronFileAppender());
   }
-}
-
-/** Appender de console que respeita o level do gudang (fallback simples). */
-class ConsoleAppenderCompat {
-  append(line: { level: string; text: string }): void {
-    const msg = `[${line.level.toUpperCase()}] ${line.text}`;
-    if (line.level === 'error') console.error(msg);
-    else if (line.level === 'warn') console.warn(msg);
-    else console.log(msg);
-  }
-  flush(): void { /* console e sincrono */ }
 }
 
 /** Nivel atual de log ('debug' | 'info'). */
@@ -93,6 +85,11 @@ export function toggleLogLevel(): 'debug' | 'info' {
 }
 
 // --- helpers de uso corrente -----------------------------------------------
+// IMPORTANT: os helpers delegam DIRETAMENTE para os metodos estaticos do
+// gudangjs (Log.info/debug/warn/error). Assim o console do navegador mostra a
+// linha com o level nativo do gudang (facil de filtrar por level), e nao uma
+// string pré-formatada. Os appenders custom (arquivo no exe) continuam
+// recebendo as linhas normalmente.
 
 export function logDebug(msg: string, ...args: unknown[]): void {
   Log.debug(msg, ...args);
