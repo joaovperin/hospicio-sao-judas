@@ -40,6 +40,11 @@
       position: absolute; left: 14px; bottom: 10px; z-index: 5; color: #575049;
       font-size: 11px; letter-spacing: 0.2em; pointer-events: none; display: none;
     }
+    #fps {
+      position: absolute; right: 12px; top: 10px; z-index: 5; color: #6f665c;
+      font-size: 12px; letter-spacing: 0.15em; pointer-events: none;
+      font-family: 'Courier New', monospace; text-shadow: 0 0 4px #000;
+    }
   </style>
 </head>
 <body>
@@ -51,6 +56,7 @@
     <div class="hint">WASD mover &nbsp;&middot;&nbsp; SHIFT correr &nbsp;&middot;&nbsp; F lanterna &nbsp;&middot;&nbsp; ESC pausar</div>
   </div>
   <div id="hud">WASD MOVER &nbsp;|&nbsp; SHIFT CORRER &nbsp;|&nbsp; F LANTERNA</div>
+  <div id="fps"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

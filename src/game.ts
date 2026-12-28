@@ -27,15 +27,19 @@ export class Game {
   private keys = new Set<string>();
   private menuEl: HTMLElement;
   private hudEl: HTMLElement;
+  private fpsEl: HTMLElement;
   private started = false;
   private flickerState = 1;
   private flickerTimer = 0;
+  private fpsAccum = 0;
+  private fpsFrames = 0;
   private canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement, webgpu = true) {
     this.canvas = canvas;
     this.menuEl = document.getElementById('menu')!;
     this.hudEl = document.getElementById('hud')!;
+    this.fpsEl = document.getElementById('fps')!;
 
     if (webgpu) {
       this.engine = new WebGPUEngine(canvas, {
@@ -190,6 +194,17 @@ export class Game {
   private update(): void {
     const dt = Math.min(this.engine.getDeltaTime() / 1000, 0.05);
     this.clock += dt;
+
+    // --- contador de FPS (media movida de 0.5s, sem custo por frame) ------------
+    this.fpsAccum += dt;
+    this.fpsFrames++;
+    if (this.fpsAccum >= 0.5) {
+      const fps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsEl.textContent = fps + ' FPS';
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+    }
+
     const cam = this.camera;
 
     // --- movimento WASD + corrida ------------------------------------------------
