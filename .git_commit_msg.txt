@@ -1,15 +1,11 @@
-feat(firefox): workaround preserveDrawingBuffer + painel de diagnostico
+fix(firefox): volta a tentar WebGPU no Firefox (remove isFirefox)
 
-A causa da tela preta no Firefox foi identificada: gfx.webrender.all=false
-(compositor antigo do Firefox), que tem bug de apresentacao de canvas WebGL
-(o buffer renderiza, readPixels le cor, mas a tela fica preta ate num
-gl.clear simples). A GPU e real (Radeon via ANGLE), nao e SwiftShader.
+O usuario relatou que nas PRIMEIRAS versoes o Firefox funcionava. Nas
+primeiras versoes o jogo tentava WebGPU primeiro em TODO navegador (sem
+isFirefox). Eu tinha adicionado isFirefox() para forcars o WebGL2 no Firefox,
+mas o WebGL2 do Firefox nao apresenta (compositor antigo sem WebRender,
+gfx.webrender.all=false -> tela preta ate num gl.clear simples).
 
-- engine WebGL2 agora usa preserveDrawingBuffer:true (workaround: o conteudo
-  do buffer sobrevive ate a apresentacao, contornando o compositor antigo).
-- novo src/diagnostics.ts: testa apresentacao WebGL + GPU (readPixels +
-  RENDERER) e devolve titulo/detalhe/correcao.
-- main.ts mostra um aviso no menu quando ha problema ou dica: no Firefox,
-  lembra de ativar gfx.webrender.all=true em about:config (pagina web nao
-  pode mudar configs do navegador, mas orienta o usuario).
-- diagnostico tambem detecta GPU por software (SwiftShader) e orienta.
+Removi o isFirefox(): agora o Firefox tenta WebGPU primeiro de novo (como
+antes). O probe webgpuUsable() ainda evita navegadores sem engine Babylon; se
+WebGPU falhar, cai no fallback WebGL2 com o aviso de diagnostico.
