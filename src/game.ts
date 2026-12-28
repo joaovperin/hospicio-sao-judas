@@ -194,17 +194,26 @@ export class Game {
         // material pode nao suportar; segue
       }
     }
+    // 1b) liga TODAS as luzes gerenciadas durante o precompile: o LightDirector
+    //     desliga as distantes, mas o shader precisa compilar com o maximo de
+    //     luzes que podem aparecer juntas perto do jogador (evita stutter ao
+    //     andar quando o director liga uma luz e o shader recompila).
+    const managed = this.world.managedLights.map(d => d.light);
+    for (const l of managed) l.setEnabled(true);
     // 2) renderiza alguns frames com a camera em pontos do mapa para garantir
     //    que luzes/pipelines/sombras sejam compilados nas configuracoes que
     //    vao aparecer durante o jogo. try/finally garante que a camera VOLTA
-    //    ao spawn mesmo se algo estourar (timeout, excecao) — senao o jogador
-    //    comeca em outro lugar e ve tela preta.
+    //    ao spawn mesmo se algo estourar (timeout, excecao).
     const cam = this.camera;
     const savedPos = cam.position.clone();
     try {
+      // spots cobrindo corredor (inicio/meio/fim), necropsia (frente/fundo) e
+      // quarto do hospicio (porta/meio/fundo): quanto mais coberto, menos
+      // compilacao sob demanda quando o jogador andar.
       const spots = [
-        new Vector3(0, 1.62, 2), new Vector3(0, 1.62, 14), new Vector3(-7, 1.62, 13),
-        new Vector3(6, 1.62, 32), new Vector3(0, 1.62, 40),
+        new Vector3(0, 1.62, 2), new Vector3(0, 1.62, 14), new Vector3(0, 1.62, 32),
+        new Vector3(0, 1.62, 42), new Vector3(-7, 1.62, 13), new Vector3(-10, 1.62, 18),
+        new Vector3(6, 1.62, 32), new Vector3(9, 1.62, 36),
       ];
       for (const p of spots) {
         cam.position.copyFrom(p);
@@ -224,6 +233,8 @@ export class Game {
       }
     } finally {
       cam.position.copyFrom(savedPos);
+      // devolve o controle das luzes ao director (ele gerencia por distancia)
+      for (const l of managed) l.setEnabled(false);
     }
   }
 
@@ -500,17 +511,12 @@ export class Game {
     const kd = (e: KeyboardEvent) => {
       this.keys.add(e.code);
       if (e.code === 'KeyF') this.toggleFlashlight();
-      // P: alterna o pipeline de pos-processamento (util para diagnosticar tela
-      // preta em WebGL2/Firefox — se desligar resolver, o pipeline e a causa)
-      if (e.code === 'KeyP') this.togglePipeline();
-      // T: teste de apresentacao do canvas — pinta o clearColor de verde e
-      // coloca uma esfera emissiva a frente. Se o usuario vir verde/esfera, o
-      // canvas apresenta COR e o preto eh da cena (luz/material/texture). Se
-      // continuar preto, o canvas nao esta sendo apresentado (driver/compositor).
-      if (e.code === 'KeyT') this.canvasPresentTest();
-      // O: remove TODOS os overlays do DOM (menu/loading/hud/fps/version). Se a
-      // cena aparecer, era um overlay preto cobrindo o canvas.
-      if (e.code === 'KeyO') this.stripOverlays();
+      // Teclas de DIAGNOSTICO: so em dev (npm run dev). Nao ficam na release.
+      if (import.meta.env.DEV) {
+        if (e.code === 'KeyP') this.togglePipeline();
+        if (e.code === 'KeyT') this.canvasPresentTest();
+        if (e.code === 'KeyO') this.stripOverlays();
+      }
     };
     const ku = (e: KeyboardEvent) => this.keys.delete(e.code);
     window.addEventListener('keydown', kd);
@@ -593,6 +599,7 @@ export class Game {
       this.started = true;
       this.scene.onBeforeRenderObservable.add(() => this.update());
     }
+    if (import.meta.env.DEV) {
     // diagnostico: ajuda a depurar tela preta (ex: Firefox) via console
     try {
       const c = this.canvas;
@@ -611,6 +618,8 @@ export class Game {
         '| meshes:', this.scene.meshes.length,
         '| gpu:', gpu);
     } catch { /* ignora */ }
+    }
+    if (import.meta.env.DEV) {
     // teste decisivo de tela preta: le um pixel central DENTRO do frame de
     // render (onAfterRender), quando o conteudo recem-desenhado ainda esta no
     // framebuffer. Espera ~10 frames. Loga o resultado para diagnostico
@@ -631,6 +640,7 @@ export class Game {
         console.info('[pixels] falha ao ler:', e);
       }
     });
+    }
     // Esconde o menu IMEDIATAMENTE no clique, sem depender do pointerlockchange.
     // No Firefox o pointer lock pode nao ser concedido na hora (ou o evento nao
     // disparar), deixando o menu visivel ou a cena presa. O pointer lock e

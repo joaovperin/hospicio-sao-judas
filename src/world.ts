@@ -234,25 +234,27 @@ function roomShell(
   ceil.rotation.z = Math.PI;
   ceil.material = mats.ceiling;
   ceil.parent = world;
-  // paredes (com offsets para fora da sala, sem sobrepor as paredes do corredor)
-  const outX0 = doorSide === 'x0' ? 0.2 : 0.2; // espessura 0.2 deslocada p/ fora
+  // paredes (com offsets para fora da sala, sem sobrepor as paredes do corredor).
+  // IMPORTANTE: as DUAS laterais (x0 e x1) precisam existir — a do lado da
+  // porta tem o vao; a do outro lado e solida. Sem isso o jogador atravessava
+  // o fundo da sala (parede ausente -> "fundo preto infinito").
+  const outX0 = 0.2; // espessura 0.2 deslocada p/ fora
   addBox('rwN', w + 0.4, WALL_H, 0.2, cx, WALL_H / 2, z1 + 0.1, mats.tileUpper);
   addBox('rwS', w + 0.4, WALL_H, 0.2, cx, WALL_H / 2, z0 - 0.1, mats.tileUpper);
-  const wallX = doorSide === 'x0' ? x0 + outX0 : x1 - outX0;
-  if (doorSide === 'x0') {
-    // parede com porta em x0 (conecta ao corredor): gap no meio de z
-    const gapZ = (z0 + z1) / 2;
-    const segL = gapZ - 1.2 - z0, segR = z1 - (gapZ + 1.2);
-    addBox('rwW1', 0.2, WALL_H, segL, wallX, WALL_H / 2, z0 + segL / 2, mats.tileUpper);
-    addBox('rwW2', 0.2, WALL_H, segR, wallX, WALL_H / 2, z1 - segR / 2, mats.tileUpper);
-    addBox('rwLintel', 0.2, WALL_H - 2.4, 2.4, wallX, 2.4 + (WALL_H - 2.4) / 2, gapZ, mats.concrete, false);
-  } else {
-    const gapZ = (z0 + z1) / 2;
-    const segL = gapZ - 1.2 - z0, segR = z1 - (gapZ + 1.2);
-    addBox('rwE1', 0.2, WALL_H, segL, wallX, WALL_H / 2, z0 + segL / 2, mats.tileUpper);
-    addBox('rwE2', 0.2, WALL_H, segR, wallX, WALL_H / 2, z1 - segR / 2, mats.tileUpper);
-    addBox('rwLintel', 0.2, WALL_H - 2.4, 2.4, wallX, 2.4 + (WALL_H - 2.4) / 2, gapZ, mats.concrete, false);
-  }
+  const gapZ = (z0 + z1) / 2;
+  const segL = gapZ - 1.2 - z0, segR = z1 - (gapZ + 1.2);
+  // parede com a porta (lado do corredor): dois segmentos + verga sobre o vao
+  const doorX = doorSide === 'x0' ? x0 + outX0 : x1 - outX0;
+  const doorPrefix = doorSide === 'x0' ? 'rwW' : 'rwE';
+  addBox(doorPrefix + '1', 0.2, WALL_H, segL, doorX, WALL_H / 2, z0 + segL / 2, mats.tileUpper);
+  addBox(doorPrefix + '2', 0.2, WALL_H, segR, doorX, WALL_H / 2, z1 - segR / 2, mats.tileUpper);
+  addBox('rwLintel', 0.2, WALL_H - 2.4, 2.4, doorX, 2.4 + (WALL_H - 2.4) / 2, gapZ, mats.concrete, false);
+  // parede OPOSTA (fundo da sala): solida, fecha o ambiente. Fica no limite
+  // exato (x0/x1) para nao cobrir detalhes internos (ex: janelas do hospicio
+  // na parede leste, que ficam na frente e continuam visiveis).
+  const farX = doorSide === 'x0' ? x1 : x0;
+  const farPrefix = doorSide === 'x0' ? 'rwE' : 'rwW';
+  addBox(farPrefix + 'Far', 0.2, WALL_H, d, farX, WALL_H / 2, cz, mats.tileUpper);
 }
 
 function buildMorgue(

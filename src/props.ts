@@ -26,6 +26,22 @@ function at(m: Mesh, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): M
   return m;
 }
 
+/**
+ * Colisor invisivel de um prop (box solido, "bater e parar"). Parentado ao
+ * root do prop, herda posicao/rotacao. Sem colisao o jogador atravessava cama/
+ * cadeira/maca/soro (props procedurais nao tinham collider, so os GLB).
+ * IMPORTANTE: parenta ao root ANTES de setar a posicao local; se parentar
+ * depois, o Babylon reinterpreta a posicao mundial e o colisor desloca.
+ */
+function addPropCollider(scene: Scene, root: TransformNode, w: number, h: number, d: number, y = h / 2): Mesh {
+  const col = MeshBuilder.CreateBox('propCol', { width: w, height: h, depth: d }, scene);
+  col.parent = root;                 // parenta primeiro
+  col.position.set(0, y, 0);         // depois a posicao local (base no chao do prop)
+  col.isVisible = false;
+  col.checkCollisions = true;
+  return col;
+}
+
 // --- Cadeira de rodas detalhada ---------------------------------------------
 export function wheelchair(scene: Scene, mats: Mats, parent: TransformNode): void {
   const root = new TransformNode('wheelchair', scene);
@@ -86,6 +102,8 @@ export function wheelchair(scene: Scene, mats: Mats, parent: TransformNode): voi
     else if (m.name.startsWith('wcCushion')) (m as Mesh).material = mats.leather;
     else (m as Mesh).material = mats.blackPlastic;
   });
+  // colisor: cadeira de rodas ~0.65 x 1.0 x 0.95
+  addPropCollider(scene, root, 0.65, 1.0, 0.95, 0.5);
 }
 
 // --- Maca hospitalar com rodinhas -------------------------------------------
@@ -123,6 +141,8 @@ export function gurney(scene: Scene, mats: Mats, parent: TransformNode, withShee
   root.getChildMeshes().forEach(m => {
     m.receiveShadows = true;
   });
+  // colisor: maca ~0.75 x 1.05 x 1.95
+  addPropCollider(scene, root, 0.75, 1.05, 1.95, 0.52);
 }
 
 // --- Pano cobrindo um corpo (sem gore: silhueta sob o tecido) ---------------
@@ -202,6 +222,8 @@ export function hospitalBed(scene: Scene, mats: Mats, parent: TransformNode, str
     st.material = mats.leather;
   }
   root.getChildMeshes().forEach(m => { m.receiveShadows = true; });
+  // colisor: cama ~1.05 x 1.15 x 2.15
+  addPropCollider(scene, root, 1.05, 1.15, 2.15, 0.57);
 }
 
 // --- Gaveta de camara fria entreaberta ---------------------------------------
@@ -265,6 +287,8 @@ export function autopsyTable(scene: Scene, mats: Mats, parent: TransformNode): v
   const body = merge(bodyParts, 'bodySheet', root);
   body.material = mats.sheet;
   root.getChildMeshes().forEach(m => { m.receiveShadows = true; });
+  // colisor: mesa de autofia ~0.95 x 1.05 x 2.25
+  addPropCollider(scene, root, 0.95, 1.05, 2.25, 0.52);
 }
 
 // --- Suporte de soro ----------------------------------------------------------
@@ -290,6 +314,10 @@ export function ivStand(scene: Scene, mats: Mats, parent: TransformNode, tipped 
   hose.parent = root;
   hose.material = mats.ivBag;
   if (tipped) root.rotation.z = Math.PI / 2 - 0.06;
+  // colisor: o soro e um poste fino; colisao fina e dificil, entao usamos uma
+  // caixa modesta na base (o jogador tropeca na base). Parentado ao root,
+  // herda a rotacao (em pe ou tombado).
+  addPropCollider(scene, root, 0.4, 0.5, 0.4, 0.25);
 }
 
 // --- Cadeira de visita simples -------------------------------------------------
@@ -309,6 +337,8 @@ export function chair(scene: Scene, mats: Mats, parent: TransformNode): void {
   const l = merge(legs, 'chairLegs', root);
   l.material = mats.wood;
   root.getChildMeshes().forEach(m => { m.receiveShadows = true; });
+  // colisor: cadeira ~0.45 x 0.95 x 0.45
+  addPropCollider(scene, root, 0.45, 0.95, 0.45, 0.47);
 }
 
 // --- Papel amassado no chao -----------------------------------------------------
