@@ -465,7 +465,18 @@ export class Game {
     this.flashlightOn = true;
 
     // --- pipeline de pos-processamento ----------------------------------------------
-    this.createPipeline();
+    // Tone mapping ACES e sempre ligado (configuracao da cena, independe do
+    // pipeline). O pipeline (bloom/grain/FXAA/vinheta) so em WebGPU: em WebGL2
+    // (ex: Firefox) o pos-processamento da Babylon pode renderizar tela preta
+    // sem lancar erro. Em WebGL2 comecemos SEM pipeline (a cena renderiza
+    // direta e funciona); o jogador pode ligar com a tecla P se quiser o visual.
+    this.setupToneMapping();
+    if (this.engine instanceof WebGPUEngine) {
+      this.createPipeline();
+    } else {
+      this.pipelineEnabled = false;
+      console.info('[pp] WebGL2: pipeline desligado por padrao (tecla P liga)');
+    }
 
     // --- particulas: poeira nos feixes de luz ----------------------------------------
     this.dustPS = makeDust(scene, this.engine);
@@ -578,6 +589,26 @@ export class Game {
         '| luzes:', this.scene.lights.length,
         '| meshes:', this.scene.meshes.length);
     } catch { /* ignora */ }
+    // teste decisivo de tela preta: le um pixel central DENTRO do frame de
+    // render (onAfterRender), quando o conteudo recem-desenhado ainda esta no
+    // framebuffer. Espera ~10 frames. Loga o resultado para diagnostico
+    // (preto uniforme = problema de render/pipeline; com cor = canvas ok).
+    let pxFrames = 0;
+    const pxObs = this.scene.onAfterRenderObservable.add(() => {
+      pxFrames++;
+      if (pxFrames < 10) return; // espera estabilizar
+      this.scene.onAfterRenderObservable.remove(pxObs);
+      try {
+        const gl = this.engine._gl;
+        if (!gl) { console.info('[pixels] sem _gl'); return; }
+        const px = new Uint8Array(4);
+        gl.readPixels(Math.floor(this.canvas.width / 2), Math.floor(this.canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        console.info('[pixels] pixel central RGBA:', px[0], px[1], px[2], px[3],
+          (px[0] === 0 && px[1] === 0 && px[2] === 0) ? '-> PRETO' : '-> COM COR');
+      } catch (e) {
+        console.info('[pixels] falha ao ler:', e);
+      }
+    });
     // Esconde o menu IMEDIATAMENTE no clique, sem depender do pointerlockchange.
     // No Firefox o pointer lock pode nao ser concedido na hora (ou o evento nao
     // disparar), deixando o menu visivel ou a cena presa. O pointer lock e
@@ -658,6 +689,15 @@ export class Game {
     this.flashlight.intensity = this.flashlightOn ? 30 : 0;
   }
 
+  /** Tone mapping/expose/contrast da cena — independe do pipeline, sempre ligado. */
+  private setupToneMapping(): void {
+    const scene = this.scene;
+    scene.imageProcessingConfiguration.toneMappingEnabled = true;
+    scene.imageProcessingConfiguration.toneMappingType = 1; // TONEMAPPING_ACES
+    scene.imageProcessingConfiguration.exposure = 1.15;
+    scene.imageProcessingConfiguration.contrast = 1.15;
+  }
+
   /** Cria (ou recria) o pipeline de pos-processamento. HDR so em WebGPU. */
   private createPipeline(): void {
     const scene = this.scene;
@@ -674,11 +714,7 @@ export class Game {
     }
     pp.fxaaEnabled = true;
     pp.samples = 1;
-    // ACES tone mapping
-    scene.imageProcessingConfiguration.toneMappingEnabled = true;
-    scene.imageProcessingConfiguration.toneMappingType = 1; // TONEMAPPING_ACES
-    scene.imageProcessingConfiguration.exposure = 1.15;
-    scene.imageProcessingConfiguration.contrast = 1.15;
+    this.setupToneMapping();
     // bloom
     pp.bloomEnabled = true;
     pp.bloomThreshold = 0.55;

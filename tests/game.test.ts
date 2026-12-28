@@ -101,11 +101,15 @@ describe('Game (NullEngine)', () => {
     expect(Math.max(...shadowMaps)).toBeGreaterThan(10); // casters na lanterna
   });
 
-  it('pos-processamento: ACES, bloom, grain, aberracao, vinheta', () => {
+  it('pos-processamento: ACES sempre; pipeline (bloom/grain/...) ligavel via toggle', () => {
     const ipc = game.scene.imageProcessingConfiguration;
+    // ACES tone mapping e de cena, sempre ligado ( independe do pipeline )
     expect(ipc.toneMappingEnabled).toBe(true);
     expect(ipc.toneMappingType).toBe(1); // ACES
-    // o pipeline adiciona post processes na camera
+    // em WebGL2/NullEngine o pipeline comeca DESLIGADO (evita tela preta no
+    // Firefox); ligamos via togglePipeline e verificamos os post processes
+    const g = game as unknown as { togglePipeline: () => void; pipelineEnabled: boolean };
+    if (!g.pipelineEnabled) g.togglePipeline();
     const cam = game.scene.activeCamera!;
     expect(cam._postProcesses.length).toBeGreaterThan(3); // bloom, grain, chromatic, fxaa...
   });
