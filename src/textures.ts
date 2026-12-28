@@ -17,7 +17,12 @@ function makeCanvas(size: number): { cv: HTMLCanvasElement; ctx: Ctx } {
 function toTexture(name: string, cv: HTMLCanvasElement, scene: Scene, hasAlpha = false): DynamicTexture {
   const tex = new DynamicTexture(name, { width: cv.width, height: cv.height }, scene, true);
   const c = tex.getContext() as unknown as Ctx;
-  c.drawImage(cv, 0, 0);
+  // copia via ImageData: compativel com qualquer implementacao de canvas
+  // (browser, @napi-rs/canvas em testes), enquanto drawImage cruza classes.
+  const src = (cv.getContext('2d') as unknown as Ctx).getImageData(0, 0, cv.width, cv.height);
+  const dst = c.createImageData(cv.width, cv.height);
+  dst.data.set(src.data);
+  c.putImageData(dst, 0, 0);
   tex.update(false);
   tex.wrapU = Texture.WRAP_ADDRESSMODE;
   tex.wrapV = Texture.WRAP_ADDRESSMODE;

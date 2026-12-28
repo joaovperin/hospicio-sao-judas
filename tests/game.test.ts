@@ -1,0 +1,158 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import { NullEngine, Scene, Vector3 } from '@babylonjs/core';
+import { Game } from '../src/game';
+
+// ---------------------------------------------------------------------------
+// Testes de integracao: constroem o jogo inteiro com NullEngine (sem GPU),
+// validando cenario, iluminacao, camera, colisao, lanterna, pos-processamento
+// e o loop de update (piscar, pulsar, FPS).
+// ---------------------------------------------------------------------------
+
+function makeCanvas(): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = 800;
+  cv.height = 600;
+  return cv;
+}
+
+function installDom(): void {
+  // elementos de UI que o jogo espera no DOM
+  for (const id of ['menu', 'hud', 'fps']) {
+    const el = document.createElement('div');
+    el.id = id;
+    const play = document.createElement('div');
+    play.className = 'play';
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    el.append(play, hint);
+    document.body.appendChild(el);
+  }
+  const canvas = makeCanvas();
+  document.body.appendChild(canvas);
+}
+
+async function bootGame(): Promise<Game> {
+  const engine = new NullEngine({ renderWidth: 800, renderHeight: 600, textureSize: 512 });
+  const game = new Game(document.querySelector('canvas')!, false, engine);
+  await game.init();
+  return game;
+}
+
+describe('Game (NullEngine)', () => {
+  let game: Game;
+
+  beforeAll(() => {
+    installDom();
+  });
+
+  beforeAll(async () => {
+    game = await bootGame();
+  });
+
+  it('inicializa sem lancar erro e cria a cena', () => {
+    expect(game.scene).toBeInstanceOf(Scene);
+    expect(game.scene.activeCamera).toBeTruthy();
+  });
+
+  it('tem camera em primeira pessoa na posicao de spawn', () => {
+    const cam = game.scene.activeCamera!;
+    expect(cam.position.x).toBeCloseTo(0, 1);
+    expect(cam.position.y).toBeCloseTo(1.62, 1);
+    expect(cam.position.z).toBeGreaterThan(0);
+    expect(cam.position.z).toBeLessThan(5);
+  });
+
+  it('construiu o cenario: meshes, colididores e casters', () => {
+    const meshes = game.scene.meshes;
+    expect(meshes.length).toBeGreaterThan(80); // paredes, portas, props...
+    // paredes do corredor com colisao habilitada
+    const colliders = meshes.filter(m => m.checkCollisions);
+    expect(colliders.length).toBeGreaterThan(10);
+    // paredes do corredor existem (wallW/wallE)
+    expect(meshes.some(m => m.name.startsWith('wallW'))).toBe(true);
+    expect(meshes.some(m => m.name.startsWith('wallE'))).toBe(true);
+    // sala de necropsia e quarto do hospicio
+    expect(meshes.some(m => m.name.startsWith('drawerBody'))).toBe(true);   // gavetas frias
+    expect(meshes.some(m => m.name.startsWith('bodySheet'))).toBe(true);    // mesa de autofia
+    expect(meshes.some(m => m.name.startsWith('bedFrame'))).toBe(true);     // camas
+    expect(meshes.some(m => m.name.startsWith('straps'))).toBe(true);       // tiras de contencao
+    expect(meshes.some(m => m.name.startsWith('wcFrame'))).toBe(true);      // cadeira de rodas
+    expect(meshes.some(m => m.name.startsWith('papers'))).toBe(true);       // papeis
+  });
+
+  it('tem iluminacao minima: hemisferica + luzes de ponto + lanterna', () => {
+    const lights = game.scene.lights;
+    expect(lights.some(l => l.name === 'hemi')).toBe(true);
+    expect(lights.some(l => l.name === 'flashlight')).toBe(true);
+    const points = lights.filter(l => l.name.startsWith('fixL') || l.name.startsWith('emNL'));
+    expect(points.length).toBeGreaterThan(2); // <= limite de uniforms do shader
+    expect(lights.length).toBeLessThanOrEqual(8); // nunca mais que estourar o shader
+  });
+
+  it('lanterna e spot light presa a camera com sombra', () => {
+    const fl = game.scene.lights.find(l => l.name === 'flashlight')!;
+    expect(fl.getClassName()).toBe('SpotLight');
+    expect(fl.parent).toBe(game.scene.activeCamera);
+    const shadowMaps = game.scene.lights
+      .filter(l => l.getShadowGenerator())
+      .map(l => l.getShadowGenerator()!.getShadowMap()!.renderList.length);
+    expect(Math.max(...shadowMaps)).toBeGreaterThan(10); // casters na lanterna
+  });
+
+  it('pos-processamento: ACES, bloom, grain, aberracao, vinheta', () => {
+    const ipc = game.scene.imageProcessingConfiguration;
+    expect(ipc.toneMappingEnabled).toBe(true);
+    expect(ipc.toneMappingType).toBe(1); // ACES
+    // o pipeline adiciona post processes na camera
+    const cam = game.scene.activeCamera!;
+    expect(cam._postProcesses.length).toBeGreaterThan(3); // bloom, grain, chromatic, fxaa...
+  });
+
+  it('tem particulas de poeira e gotejamento', () => {
+    const ps = game.scene.particleSystems;
+    expect(ps.some(p => p.name === 'dust')).toBe(true);
+    expect(ps.some(p => p.name === 'drips')).toBe(true);
+  });
+
+  it('update() roda um quadro sem erro (flicker, pulso, fps, movimento)', () => {
+    // acessa o update privado via tipo structurally
+    const g = game as unknown as { update: () => void; keys: Set<string>; clock: number };
+    // NullEngine retorna dt=0; injetamos um dt falso para o tempo avancar
+    const origDt = game.engine.getDeltaTime.bind(game.engine);
+    game.engine.getDeltaTime = () => 16.6;
+    try {
+      expect(() => g.update()).not.toThrow();
+      expect(g.clock).toBeGreaterThan(0);
+    } finally {
+      game.engine.getDeltaTime = origDt;
+    }
+
+    // tecla W movimenta a camera adiante: cameraDirection so e consumido
+    // no render pelo sistema de colisoes; simulamos aqui com _collideWithWorld.
+    const cam = game.scene.activeCamera as unknown as {
+      position: Vector3;
+      cameraDirection: Vector3;
+      _collideWithWorld: (d: Vector3) => void;
+    };
+    // camera aponta para +z; anda alguns metros
+    const z0 = cam.position.z;
+    const fwd = new Vector3(0, 0, 1);
+    cam._collideWithWorld(fwd.scale(2));
+    expect(cam.position.z).toBeGreaterThan(z0);
+  });
+
+  it('colisoes: camera nao atravessa parede do corredor', () => {
+    const cam = game.scene.activeCamera as unknown as {
+      position: Vector3;
+      _collideWithWorld: (d: Vector3) => void;
+    };
+    cam.position.set(0, 1.62, 10);
+    // empurra 3m para a direita contra a parede leste (x=1.7)
+    for (let i = 0; i < 30; i++) {
+      cam._collideWithWorld(new Vector3(0.1, 0, 0));
+    }
+    // ellipsoid 0.35 + parede em x~1.6: nunca deve passar de ~1.3
+    expect(cam.position.x).toBeLessThan(1.35);
+    expect(cam.position.x).toBeGreaterThan(-1);
+  });
+});

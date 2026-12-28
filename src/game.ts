@@ -34,14 +34,19 @@ export class Game {
   private fpsAccum = 0;
   private fpsFrames = 0;
   private canvas: HTMLCanvasElement;
+  private engineOverride: Engine | null;
 
-  constructor(canvas: HTMLCanvasElement, webgpu = true) {
+  constructor(canvas: HTMLCanvasElement, webgpu = true, engineOverride?: Engine) {
     this.canvas = canvas;
     this.menuEl = document.getElementById('menu')!;
     this.hudEl = document.getElementById('hud')!;
     this.fpsEl = document.getElementById('fps')!;
+    this.engineOverride = engineOverride ?? null;
 
-    if (webgpu) {
+    if (engineOverride) {
+      // usado por testes (NullEngine): nao cria WebGPU/WebGL
+      this.engine = engineOverride;
+    } else if (webgpu) {
       this.engine = new WebGPUEngine(canvas, {
         antialias: false, // FXAA do pipeline cuida do aliasing
         stencil: false,
@@ -69,12 +74,15 @@ export class Game {
     await this.initEngine();
     this.buildScene();
     this.bindInput();
-    this.engine.runRenderLoop(() => {
-      if (this.scene.activeCamera) this.scene.render();
-    });
-    window.addEventListener('resize', () => this.engine.resize());
-    // diagnostico temporario (remover apos confirmacao)
-    (window as unknown as Record<string, unknown>).__game = this;
+    if (!this.engineOverride) {
+      // em testes o loop de render nao roda (NullEngine nao tem GPU)
+      this.engine.runRenderLoop(() => {
+        if (this.scene.activeCamera) this.scene.render();
+      });
+      window.addEventListener('resize', () => this.engine.resize());
+      // diagnostico (util para depurar no navegador via console)
+      (window as unknown as Record<string, unknown>).__game = this;
+    }
   }
 
   private buildScene(): void {
