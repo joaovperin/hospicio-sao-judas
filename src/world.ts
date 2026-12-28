@@ -59,7 +59,20 @@ export function buildWorld(scene: Scene): WorldResult {
     m.material = mat;
     m.parent = world;
     m.receiveShadows = true;
-    if (collide) { m.checkCollisions = true; colliders.push(m); }
+    if (collide) {
+    // ellipsoid do Babylon usa radio do bounding box do mesh: uma caixa de
+    // parede fina (ex.: 0.2m de espessura) geraria um ellipsoide minusculo e
+    // o jogador atravessaria. O colisor real e uma caixa invisivel com folga
+    // minima para o ellipsoide da camera nao encaixar dentro.
+    const pad = 0.05;
+    const col = MeshBuilder.CreateBox(name + '_col', { width: w + pad, height: h + pad * 2, depth: d + pad }, scene);
+    col.position.set(x, y + pad, z); // sobe um pouco: colisor nao pode ficar abaixo do piso
+    col.rotation.y = ry;
+    col.isVisible = false;
+    col.checkCollisions = true;
+    col.parent = world;
+    colliders.push(col);
+  }
     if (cast) casters.push(m);
     return m;
   };

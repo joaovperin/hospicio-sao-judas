@@ -15,7 +15,8 @@ export interface PropPlacement {
   model: string;              // nome no manifest, ex: 'mdl_wheelchair'
   targetHeight?: number;      // altura em metros para normalizar escala
   targetLength?: number;      // comprimento (maior dimensao horizontal) em metros
-  collide?: boolean;          // ativa colisao (caixa invisivel aproximada)
+  collide?: boolean;          // cria caixa de colisao invisivel
+  collideSize?: { w: number; h: number; d: number }; // tamanho do colisor (metros, espaco do node)
   faceUp?: boolean;           // girar 90deg em X se o modelo vier "deitado"
 }
 
@@ -101,12 +102,16 @@ export async function placeModel(
     }
     let collider: Mesh | null = null;
     if (placement.collide) {
+      // colisor generoso: o ellipsoid da camera (radio ~0.5) encaixa dentro
+      // de caixas apertadas e atravessava; padding garante bloqueio.
+      const pad = 0.15;
+      const cs = placement.collideSize;
       collider = MeshBuilder.CreateBox(placement.id + '_col', {
-        width: Math.max(sSize.x, 0.25),
-        height: Math.max(sSize.y * 0.9, 0.25),
-        depth: Math.max(sSize.z, 0.25),
+        width: cs ? cs.w : Math.max(sSize.x + pad, 0.4),
+        height: cs ? cs.h : Math.max(sSize.y * 0.9, 0.4),
+        depth: cs ? cs.d : Math.max(sSize.z + pad, 0.4),
       }, scene);
-      collider.position.set(0, sSize.y * 0.45, 0);
+      collider.position.set(0, (cs ? cs.h : Math.max(sSize.y * 0.9, 0.4)) / 2, 0);
       collider.isVisible = false;
       collider.checkCollisions = true;
       collider.parent = node;

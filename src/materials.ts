@@ -47,6 +47,10 @@ export function buildMaterials(scene: Scene): Mats {
     m.roughness = rough;
     m.metallic = metal;
     m.environmentIntensity = 0.25;
+    // paredes/pisos: sem transparência de forma alguma. backFaceCulling
+    // ligado evita "ver atraves" da face de tras ao encostar na caixa.
+    m.backFaceCulling = true;
+    m.transparencyMode = 0; // OPAQUE: nunca misturar
     // importante: total de luzes da cena e ~6 (lanterna, hemisferica, 3 de ponto).
     // Com limites altos o shader PBR excede o maximo de uniforms do fragment
     // shader em drivers WebGL2 e entra em loop de recompile.

@@ -282,18 +282,19 @@ export class Game {
     }
     // mesa de autofia
     const at = byName('autopsyT');
-    if (at) targets.push({ nodeId: 'autopsyT', placement: { id: 'autopsyT', model: 'mdl_autopsy', targetLength: 2.0 }, procedural: () => {} });
+    if (at) targets.push({ nodeId: 'autopsyT', placement: { id: 'autopsyT', model: 'mdl_autopsy', targetLength: 2.0, collide: true }, procedural: () => {} });
     // suportes de soro
     for (const nid of ['ivM1', 'ivM2', 'ivW']) {
       const node = byName(nid);
       if (!node) continue;
-      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_ivstand', targetHeight: 1.8 }, procedural: () => {} });
+      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_ivstand', targetHeight: 1.8, collide: true }, procedural: () => {} });
     }
     // cadeiras do quarto
-    for (const nid of ['chW2']) {
+    for (const nid of ['chW1', 'chW2']) {
       const node = byName(nid);
       if (!node) continue;
-      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_chair', targetHeight: 0.9 }, procedural: () => {} });
+      // chW1 esta tombada (rotacao no node); colisor de pe serviria melhor
+      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_chair', targetHeight: 0.9, collide: true }, procedural: () => {} });
     }
 
     for (const t of targets) {
@@ -334,7 +335,12 @@ export class Game {
     cam.angularSensibility = 2200;
     cam.checkCollisions = true;
     cam.applyGravity = false; // altura fixa em 1.62; colisão so horizontal
-    cam.ellipsoid = new Vector3(0.35, 0.8, 0.35);
+    // ellipsoid X/Z deve ser bem menor que a metade da espessura dos
+    // colisores (paredes: 0.25); com 0.35 o camera encaixava DENTRO da
+    // parede e atravessava sem colisao. Offset centraliza o corpo na altura
+    // da camera (1.62): metades de 0.8 cobrem 0.82..2.42.
+    cam.ellipsoid = new Vector3(0.08, 0.8, 0.08);
+    cam.ellipsoidOffset = new Vector3(0, 0.5, 0);
     cam.attachControl(this.canvas, true);
     // remove inputs de teclado padrao; controlamos no nosso loop
     cam.inputs.removeByType('FreeCameraKeyboardMoveInput');
