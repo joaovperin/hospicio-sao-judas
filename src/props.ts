@@ -1,4 +1,4 @@
-import { Scene, Mesh, MeshBuilder, TransformNode, Vector3, StandardMaterial, Color3, PBRMaterial } from '@babylonjs/core';
+import { Scene, Mesh, MeshBuilder, TransformNode, Vector3 } from '@babylonjs/core';
 import type { Mats } from './materials';
 
 // ---------------------------------------------------------------------------
@@ -86,7 +86,6 @@ export function wheelchair(scene: Scene, mats: Mats, parent: TransformNode): voi
     else if (m.name.startsWith('wcCushion')) (m as Mesh).material = mats.leather;
     else (m as Mesh).material = mats.blackPlastic;
   });
-  (mats.glassDim as PBRMaterial).alpha = 0.4;
 }
 
 // --- Maca hospitalar com rodinhas -------------------------------------------
