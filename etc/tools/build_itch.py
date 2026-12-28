@@ -2,8 +2,8 @@
 """Build a self-contained HTML5 ZIP for itch.io from Vite + official assets.
 
 Usage:
-  python etc/skills/tools/build_itch.py
-  python etc/skills/tools/build_itch.py --require-optimized
+  python etc/tools/build_itch.py
+  python etc/tools/build_itch.py --require-optimized
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 from pathlib import PurePosixPath
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
 ASSET_MAP = ROOT / "assets_map.json"
 MANIFEST = ROOT / "assets" / "manifest.json"

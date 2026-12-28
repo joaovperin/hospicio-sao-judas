@@ -2,8 +2,8 @@
 """Create non-destructive web-ready GLB copies and report measured tradeoffs.
 
 Usage:
-  python etc/skills/tools/optimize_glb.py --preset balanced
-  python etc/skills/tools/optimize_glb.py --preset conservative --texture-size 1536
+  python etc/tools/optimize_glb.py --preset balanced
+  python etc/tools/optimize_glb.py --preset conservative --texture-size 1536
 
 Original files in assets/models are never overwritten. Requires Node/npm,
 @gltf-transform/cli (fetched at a pinned version by npx), and Pillow for image
@@ -24,7 +24,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SOURCE = ROOT / "assets" / "models"
 DEFAULT_OUTPUT = ROOT / "build" / "optimized-glb" / "assets" / "models"
 REPORT = ROOT / "build" / "optimized-glb" / "optimization-report.json"

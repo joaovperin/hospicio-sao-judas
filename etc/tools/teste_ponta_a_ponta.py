@@ -12,11 +12,11 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[3])
+ROOT = str(Path(__file__).resolve().parents[2])
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comfy_client as c  # noqa: E402
 
-WF_DIR = Path(os.environ.get("COMFYUI_WORKFLOW_DIR", Path(ROOT) / "etc" / "skills" / "workflows"))
+WF_DIR = Path(os.environ.get("COMFYUI_WORKFLOW_DIR", Path(ROOT) / "etc" / "workflows"))
 LOGS = os.path.join(ROOT, "logs")
 
 

@@ -15,8 +15,8 @@ fria, corpo coberto por lençol.
 | Item | Valor |
 |---|---|
 | Base da API | `COMFYUI_BASE_URL` ou `http://127.0.0.1:8188` |
-| Workflow de origem | `etc/skills/workflows/3d_pixal3d_trellis2_image_to_model.json` |
-| Workflow web recomendado | `etc/skills/workflows/3d_pixal3d_trellis2_web_optimized.json` |
+| Workflow de origem | `etc/workflows/3d_pixal3d_trellis2_image_to_model.json` |
+| Workflow web recomendado | `etc/workflows/3d_pixal3d_trellis2_web_optimized.json` |
 | Pasta de ENTRADA que o LoadImage lê | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\input\` |
 | Pasta de SAÍDA | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\3d\` (prefixo `3d/WebOptimized` no workflow web) |
 
@@ -62,11 +62,11 @@ modelos que precisem de resolução maior.
    copie de `ComfyUI-Shared\3d\`.
 5. **Valide**: compare a contagem ao alvo (50k faces no workflow web), bounding box plausivel e texturas presentes.
 
-## Code (resumo do que está em `etc/skills/tools/teste_ponta_a_ponta.py`)
+## Code (resumo do que está em `etc/tools/teste_ponta_a_ponta.py`)
 
 ```python
 fname = upload_image(png, "hospicio_<obj>.png")   # -> ComfyUI-Shared\input
-wf = json.load(open("etc/skills/workflows/3d_pixal3d_trellis2_web_optimized.json", encoding="utf-8"))
+wf = json.load(open("etc/workflows/3d_pixal3d_trellis2_web_optimized.json", encoding="utf-8"))
 wf["122"]["inputs"]["image"] = fname
 for k in ("3", "12", "18", "23"):
     wf[k]["inputs"]["seed"] = random_seed

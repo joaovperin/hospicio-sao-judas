@@ -28,9 +28,9 @@ web, validação de assets por hash e empacotamento.
 
 1. **Bump de versão patch** no `package.json` (ex.: `1.0.2` → `1.0.3`),
    a menos de `--no-bump`.
-2. **Testes**: `npx tsc --noEmit` (tipos) + `npx vitest run` (suite).
+2. **Testes**: executa a checagem TypeScript e a suite Vitest.
    Qualquer falha aborta o build.
-3. **Build web**: `npx vite build` → `dist/`.
+3. **Build web**: executa o Vite em modo de produção → `dist/`.
 4. **Validação de assets**: lê `assets_map.json`, confere sha256 de cada
    arquivo. Se algum faltar ou o hash divergir, **aborta** (corre o mapa).
 5. **Stage limpo**: monta `release/stage/` com `dist/` + SOMENTE os assets
