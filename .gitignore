@@ -7,3 +7,4 @@ dist/
 _bkp
 backup_v1
 __pycache__
+release/
