@@ -59,7 +59,12 @@ export class Game {
         stencil: false,
       });
     } else {
-      this.engine = new Engine(canvas, false, { stencil: false, preserveDrawingBuffer: false });
+      // preserveDrawingBuffer: true em WebGL2 contorna um bug de apresentacao do
+    // compositor antigo do Firefox (sem WebRender): o buffer renderiza (o
+    // readPixels le cor) mas a tela fica preta porque o compositor nao faz
+    // presented do canvas. Com preserveDrawingBuffer o conteudo sobrevive ate
+    // a apresentacao. Custo de performance e irrelevante aqui.
+    this.engine = new Engine(canvas, false, { stencil: false, preserveDrawingBuffer: true });
     }
     // IMPORTANTE: a Scene so e criada em init(), depois de engine inicializada.
     // A engine WebGPU so populara _features/_caps dentro do initAsync(); criar

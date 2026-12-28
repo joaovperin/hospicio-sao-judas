@@ -1,13 +1,15 @@
-diag(firefox): loga renderer GPU real para detectar software rendering
+feat(firefox): workaround preserveDrawingBuffer + painel de diagnostico
 
-O teste do usuario (clear verde num canvas WebGL2 puro) mostrou que o
-Firefox NAO apresenta o framebuffer: o buffer tem cor (readPixels le) mas a
-tela fica preta ate num gl.clear simples. Isso e compositing/hardware
-acceleration do Firefox, nao o Babylon.
+A causa da tela preta no Firefox foi identificada: gfx.webrender.all=false
+(compositor antigo do Firefox), que tem bug de apresentacao de canvas WebGL
+(o buffer renderiza, readPixels le cor, mas a tela fica preta ate num
+gl.clear simples). A GPU e real (Radeon via ANGLE), nao e SwiftShader.
 
-Causa mais provava: Firefox sem aceleracao de hardware usando SwiftShader
-(software), que tem bug de presented. Adicionei ao log [begin] o renderer GPU
-real (gl.getParameter(RENDERER=0x1F01), via patch). Se vier "SwiftShader"/
-"software", o usuario precisa ativar a aceleracao de hardware no Firefox
-(opcoes -> Privacidade -> Use recomendada, ou about:config
-webgl.renderer / hardware.acceleromation).
+- engine WebGL2 agora usa preserveDrawingBuffer:true (workaround: o conteudo
+  do buffer sobrevive ate a apresentacao, contornando o compositor antigo).
+- novo src/diagnostics.ts: testa apresentacao WebGL + GPU (readPixels +
+  RENDERER) e devolve titulo/detalhe/correcao.
+- main.ts mostra um aviso no menu quando ha problema ou dica: no Firefox,
+  lembra de ativar gfx.webrender.all=true em about:config (pagina web nao
+  pode mudar configs do navegador, mas orienta o usuario).
+- diagnostico tambem detecta GPU por software (SwiftShader) e orienta.
