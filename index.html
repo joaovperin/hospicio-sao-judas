@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hospício São Judas — 1974</title>
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #000; overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+    #renderCanvas { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+    #menu {
+      position: absolute; inset: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at center, #10060a 0%, #000 75%);
+      color: #b8b0a8; cursor: pointer; user-select: none;
+      transition: opacity 1.2s ease;
+    }
+    #menu.hidden { opacity: 0; pointer-events: none; }
+    #menu h1 {
+      font-size: clamp(28px, 6vw, 64px); letter-spacing: 0.35em; margin: 0 0 8px 0;
+      color: #7d1f1f; text-shadow: 0 0 18px rgba(140, 20, 20, 0.55);
+      animation: flicker 4s infinite;
+    }
+    #menu h2 { font-size: clamp(12px, 2vw, 18px); letter-spacing: 0.5em; color: #5a544e; margin: 0 0 48px 0; font-weight: normal; }
+    #menu .play {
+      font-size: clamp(16px, 2.4vw, 24px); letter-spacing: 0.3em; color: #cfc8bf;
+      border: 1px solid #4a4440; padding: 16px 42px; background: rgba(20, 12, 12, 0.6);
+      animation: pulse 2.4s infinite;
+    }
+    #menu .hint { margin-top: 26px; font-size: 12px; color: #4d4844; letter-spacing: 0.15em; }
+    @keyframes pulse { 0%,100% { opacity: 0.65; } 50% { opacity: 1; } }
+    @keyframes flicker {
+      0%, 100% { opacity: 1; } 92% { opacity: 1; } 93% { opacity: 0.2; }
+      94% { opacity: 0.9; } 95% { opacity: 0.3; } 96% { opacity: 1; }
+    }
+    #hud {
+      position: absolute; left: 14px; bottom: 10px; z-index: 5; color: #575049;
+      font-size: 11px; letter-spacing: 0.2em; pointer-events: none; display: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+  <div id="menu">
+    <h1>HOSPÍCIO SÃO JUDAS</h1>
+    <h2>ARQUIVOS DO SUBSOLO &mdash; 1974</h2>
+    <div class="play">CLIQUE PARA JOGAR</div>
+    <div class="hint">WASD mover &nbsp;&middot;&nbsp; SHIFT correr &nbsp;&middot;&nbsp; F lanterna &nbsp;&middot;&nbsp; ESC pausar</div>
+  </div>
+  <div id="hud">WASD MOVER &nbsp;|&nbsp; SHIFT CORRER &nbsp;|&nbsp; F LANTERNA</div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
