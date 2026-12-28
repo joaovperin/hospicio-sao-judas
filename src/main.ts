@@ -28,12 +28,21 @@ function showError(detail: string): void {
   hint.textContent = 'Detalhe: ' + detail;
 }
 
+function isFirefox(): boolean {
+  return typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent);
+}
+
 async function boot(): Promise<void> {
   const originalCanvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 
+  // No Firefox pulamos o WebGPU: o suporte da Babylon a WebGPU no Firefox e
+  // instavel (pode "meio funcionar" e renderizar tela preta sem lancar erro).
+  // O WebGL2 do Firefox e solido, entao vamos direto para ele.
+  const tryWebGPU = !isFirefox();
+
   // 1) WebGPU de verdade (probe de adapter+device evita erros em navegadores
   //    que expõem navigator.gpu mas nao suportam a engine da Babylon)
-  if (await webgpuUsable()) {
+  if (tryWebGPU && await webgpuUsable()) {
     try {
       const game = new Game(originalCanvas, true);
       await game.init();
@@ -42,7 +51,7 @@ async function boot(): Promise<void> {
       console.info('Engine WebGPU da Babylon falhou; usando WebGL2. Motivo:', e);
     }
   } else {
-    console.info('WebGPU nao disponivel; usando WebGL2.');
+    console.info('WebGPU nao disponivel (ou Firefox); usando WebGL2.');
   }
 
   // 2) fallback WebGL2: usa um canvas NOVO. Um canvas ja tentado por uma

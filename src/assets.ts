@@ -102,16 +102,17 @@ export async function placeModel(
     }
     let collider: Mesh | null = null;
     if (placement.collide) {
-      // colisor generoso: o ellipsoid da camera (radio ~0.5) encaixa dentro
-      // de caixas apertadas e atravessava; padding garante bloqueio.
-      const pad = 0.15;
+      // Colisor solido e generoso para o jogador "bater e parar": o ellipsoid
+      // da camera (raio XZ 0.12, Y cobre ~0.22..2.22) precisa colidir de forma
+      // fiable. Padding maior + tamanho minimo evitam que o ellipsoid escorregue
+      // ao redor ou passe por cima de objetos baixos (macas, cadeiras ~0.9m).
+      const pad = 0.25;
       const cs = placement.collideSize;
-      collider = MeshBuilder.CreateBox(placement.id + '_col', {
-        width: cs ? cs.w : Math.max(sSize.x + pad, 0.4),
-        height: cs ? cs.h : Math.max(sSize.y * 0.9, 0.4),
-        depth: cs ? cs.d : Math.max(sSize.z + pad, 0.4),
-      }, scene);
-      collider.position.set(0, (cs ? cs.h : Math.max(sSize.y * 0.9, 0.4)) / 2, 0);
+      const w = cs ? cs.w : Math.max(sSize.x + pad, 0.6);
+      const h = cs ? cs.h : Math.max(sSize.y + 0.1, 0.9); // altura minima 0.9 (corpo)
+      const d = cs ? cs.d : Math.max(sSize.z + pad, 0.6);
+      collider = MeshBuilder.CreateBox(placement.id + '_col', { width: w, height: h, depth: d }, scene);
+      collider.position.set(0, h / 2, 0); // base no chao (y=0 do node)
       collider.isVisible = false;
       collider.checkCollisions = true;
       collider.parent = node;

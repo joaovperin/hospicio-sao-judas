@@ -155,10 +155,19 @@ export class Game {
     this.audio.loadFiles(manifest);
     // pre-compila os shaders (PBR, sombras, pos-processamento) para nao travar
     // ao comecar a andar. Sem isso a primeira vez que cada material/luz aparece
-    // ha um stutter de compilacao.
+    // ha um stutter de compilacao. Tem timeout global: se travar (ex: Firefox
+    // WebGL2 lento), o loading termina mesmo assim.
     next('compilando shaders...');
-    await this.precompileShaders();
+    await this.withTimeout(this.precompileShaders(), 12000);
     this.hideLoading();
+  }
+
+  /** Resolve `p` ou estoura apos `ms` (nunca deixa o loading travar). */
+  private withTimeout(p: Promise<void>, ms: number): Promise<void> {
+    return Promise.race([
+      p,
+      new Promise<void>(resolve => setTimeout(resolve, ms)),
+    ]);
   }
 
   /**
@@ -402,12 +411,12 @@ export class Game {
     cam.angularSensibility = 2200;
     cam.checkCollisions = true;
     cam.applyGravity = false; // altura fixa em 1.62; colisão so horizontal
-    // Ellipsoid da camera: corpo do jogador para colisao. Precisa cobrir do
-    // quase-chao ate acima da camera (1.62) para nao passar por cima de macas
-    // (~0.9m) e cadeiras (~0.9m). X/Z pequenos (0.12) para nao encaixar em
-    // paredes finas (0.25); Y=1.0 com offset levemente para baixo cobre
-    // ~0.1 a ~2.1 (passa por baixo de macas/cadeiras e nao atravessa parede).
-    cam.ellipsoid = new Vector3(0.12, 1.0, 0.12);
+    // Ellipsoid da camera: corpo do jogador para colisao ("bater e parar").
+    // Cobre do quase-chao ate acima da camera para nao passar por cima de
+    // macas (~0.9m) e cadeiras. X/Z = 0.15 (colide com paredes de 0.32 de
+    // colisor, metade 0.16) sem encaixar; Y=1.0 com offset -0.4 cobre
+    // ~0.22..2.22 (passa por baixo de macas/cadeiras e nao atravessa parede).
+    cam.ellipsoid = new Vector3(0.15, 1.0, 0.15);
     cam.ellipsoidOffset = new Vector3(0, -0.4, 0);
     cam.attachControl(this.canvas, true);
     // remove inputs de teclado padrao; controlamos no nosso loop
@@ -499,13 +508,15 @@ export class Game {
     this.menuEl.addEventListener('click', () => this.begin());
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (!locked && this.started) {
-        this.menuEl.classList.remove('hidden');
-        this.audio.setPaused(true);
-      }
       if (locked) {
+        // lock concedido: esconde o menu (ja escondido no clique, mas garante)
         this.menuEl.classList.add('hidden');
         this.audio.setPaused(false);
+      } else if (this.started) {
+        // lock perdido (ESC ou negacao apos o jogo comecar): pausa e mostra
+        // o menu de novo. So age se o jogo ja tinha comecado.
+        this.menuEl.classList.remove('hidden');
+        this.audio.setPaused(true);
       }
     });
     this.setupTitleArt();
@@ -571,7 +582,29 @@ export class Game {
       this.started = true;
       this.scene.onBeforeRenderObservable.add(() => this.update());
     }
-    this.canvas.requestPointerLock();
+    // Esconde o menu IMEDIATAMENTE no clique, sem depender do pointerlockchange.
+    // No Firefox o pointer lock pode nao ser concedido na hora (ou o evento nao
+    // disparar), deixando o menu visivel ou a cena presa. O pointer lock e
+    // best-effort: se falhar, o jogador ainda ve a cena e pode clicar de novo.
+    this.menuEl.classList.add('hidden');
+    this.audio.setPaused(false);
+    this.tryPointerLock();
+  }
+
+  /** Pede pointer lock de forma robusta (Firefox/Chrome/EXE). */
+  private tryPointerLock(): void {
+    try {
+      const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      // versoes novas do Firefox retornam Promise; trata rejeicao
+      if (r && typeof r.catch === 'function') {
+        r.catch(() => {
+          // pointer lock negado: nao esconde nada; o jogo segue visivel
+          console.info('[pointerlock] negado; jogo continua sem lock');
+        });
+      }
+    } catch (e) {
+      console.info('[pointerlock] excecao:', e);
+    }
   }
 
   /** Limita (ou nao) o framerate do render. 60 = padrao; 0 = sem limite. */

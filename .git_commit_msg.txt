@@ -1,13 +1,17 @@
-fix(gameplay): sobreposicao de props, colisao de macas/cadeiras, pre-compilacao de shaders, toggle FPS
+fix(firefox+colisao): tela preta no Firefox e colisao "bater e parar"
 
-- sobreposicao: applyModels agora desativa o procedural por COMPLETO (filhas
-  diretas + TransformNodes internos) ao carregar o GLB; antes so desativava
-  filhas diretas e o procedural (que cria um root interno) ficava visivel
-  por baixo do GLB -> assets "cavados" um no outro
-- colisao: ellipsoid da camera reposicionado (0.12/1.0/0.12, offset Y -0.4)
-  para cobrir ~0.22..2.22m; antes comecava em ~1.3m e o jogador passava por
-  CIMA de macas (~0.9m) e cadeiras
-- stutter ao andar: pre-compila shaders (Material.forceCompilationAsync por
-  mesh) + warmup de render em 5 pontos do mapa durante o loading, com timeout
-  de seguranca; elimina a compilacao sob demanda ao comecar a andar
-- menu: botao FPS para alternar 60 <-> LIVRE (engine.setTargetFrameRate)
+Firefox (tela preta apos clicar no play):
+- main.ts: pula WebGPU no Firefox (suporte da Babylon a WebGPU la e instavel,
+  pode renderizar preto sem lancar erro); vai direto para WebGL2 (solido)
+- game.ts begin(): esconde o menu IMEDIATAMENTE no clique, sem depender do
+  pointerlockchange (no Firefox o evento pode nao disparar na hora); pointer
+  lock virou best-effort (tryPointerLock trata Promise rejeitada)
+- precompileShaders com timeout global (12s): se travar no WebGL2 do Firefox,
+  o loading termina mesmo assim
+
+Colisao "bater e parar" (nao passar por cima/dentro):
+- ellipsoid da camera: XZ 0.15, Y 1.0, offset Y -0.4 (cobre ~0.22..2.22m,
+  colide com macas/cadeiras ~0.9m e paredes)
+- colisores de props GLB: padding 0.25, altura minima 0.9, tamanho minimo
+  0.6 (ellipsoid nao escorrega nem passa por cima)
+- colisores de parede: pad 0.12 (margem para o ellipsoid nao encaixar)
