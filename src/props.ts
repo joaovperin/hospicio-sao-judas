@@ -35,10 +35,22 @@ function at(m: Mesh, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): M
  */
 function addPropCollider(scene: Scene, root: TransformNode, w: number, h: number, d: number, y = h / 2): Mesh {
   const col = MeshBuilder.CreateBox('propCol', { width: w, height: h, depth: d }, scene);
-  col.parent = root;                 // parenta primeiro
-  col.position.set(0, y, 0);         // depois a posicao local (base no chao do prop)
+  // AXIS-ALIGNED: o colisor NAO e parentado ao root (que pode estar rotacionado
+  // no node pai). Box rotacionada fazia a ellipsoid da camera escorregar pela
+  // diagonal e "atravessar" o prop (limitacao do algoritmo de colisao nativo).
+  // Em vez disso, posicionamos o colisor na posicao mundial do root sem
+  // herdar rotacao -- AABB alinhada aos eixos colide de forma confiavel,
+  // igual as paredes (addBox). A posicao world do root ja esta definida
+  // (world.ts posiciona o node antes de chamar a funcao do prop).
+  const p = root.getAbsolutePosition();
+  col.position.set(p.x, p.y + y, p.z);
   col.isVisible = false;
   col.checkCollisions = true;
+  // CRITICO: colisores invisiveis sao pulados pelo render (nao vao para
+  // activeMeshes), entao o worldMatrixFromCache NUNCA e atualizado e a
+  // colisao testa contra a matrix identity (origem do mundo) -- o prop
+  // "some" da colisao. computeWorldMatrix(true) forca o cache certo.
+  col.computeWorldMatrix(true);
   return col;
 }
 
@@ -102,8 +114,10 @@ export function wheelchair(scene: Scene, mats: Mats, parent: TransformNode): voi
     else if (m.name.startsWith('wcCushion')) (m as Mesh).material = mats.leather;
     else (m as Mesh).material = mats.blackPlastic;
   });
-  // colisor: cadeira de rodas ~0.65 x 1.0 x 0.95
-  addPropCollider(scene, root, 0.65, 1.0, 0.95, 0.5);
+  // colisor: cadeira de rodas. Aumentadoalem do visual (~0.65x1.0x0.95) para
+  // garantir colisao: colisores menores que ~2x o raio da ellipsoid camera
+  // (0.15) falhavam no algoritmo de colisao (prop "atratravessavel").
+  addPropCollider(scene, root, 0.95, 1.0, 1.15, 0.5);
 }
 
 // --- Maca hospitalar com rodinhas -------------------------------------------
@@ -314,10 +328,9 @@ export function ivStand(scene: Scene, mats: Mats, parent: TransformNode, tipped 
   hose.parent = root;
   hose.material = mats.ivBag;
   if (tipped) root.rotation.z = Math.PI / 2 - 0.06;
-  // colisor: o soro e um poste fino; colisao fina e dificil, entao usamos uma
-  // caixa modesta na base (o jogador tropeca na base). Parentado ao root,
-  // herda a rotacao (em pe ou tombado).
-  addPropCollider(scene, root, 0.4, 0.5, 0.4, 0.25);
+  // colisor: o soro e um poste fino; colisao fina falhava contra a ellipsoid
+  // da camera, entao usamos uma caixa maior na base (jogador tropeca na base).
+  addPropCollider(scene, root, 0.7, 0.6, 0.7, 0.3);
 }
 
 // --- Cadeira de visita simples -------------------------------------------------
@@ -337,8 +350,9 @@ export function chair(scene: Scene, mats: Mats, parent: TransformNode): void {
   const l = merge(legs, 'chairLegs', root);
   l.material = mats.wood;
   root.getChildMeshes().forEach(m => { m.receiveShadows = true; });
-  // colisor: cadeira ~0.45 x 0.95 x 0.45
-  addPropCollider(scene, root, 0.45, 0.95, 0.45, 0.47);
+  // colisor: cadeira. Aumentado do visual (~0.45x0.95x0.45) para garantir
+  // colisao (colisores pequenos falhavam contra a ellipsoid da camera).
+  addPropCollider(scene, root, 0.9, 1.0, 0.9, 0.5);
 }
 
 // --- Papel amassado no chao -----------------------------------------------------

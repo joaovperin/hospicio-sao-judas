@@ -38,6 +38,11 @@ export class Game {
   private lastBobPhase: number | undefined;
   private fpsAccum = 0;
   private fpsFrames = 0;
+  // cache de materiais animados (evita scene.materials.find a cada frame)
+  private tubeMat: (StandardMaterial & { emissiveColor: Color3 }) | null = null;
+  private redLampMat: (StandardMaterial & { emissiveColor: Color3 }) | null = null;
+  // spots de goteira pre-criados (evita 4 new Vector3 por frame)
+  private dripSpots: Vector3[] = [];
   private canvas: HTMLCanvasElement;
   private engineOverride: Engine | null;
   // limitacao de framerate: 60 (padrao) ou 0 (sem limite). Toggle no menu.
@@ -431,13 +436,12 @@ export class Game {
     cam.angularSensibility = 2200;
     cam.checkCollisions = true;
     cam.applyGravity = false; // altura fixa em 1.62; colisão so horizontal
-    // Ellipsoid da camera: corpo do jogador para colisao ("bater e parar").
-    // Cobre do quase-chao ate acima da camera para nao passar por cima de
-    // macas (~0.9m) e cadeiras. X/Z = 0.15 (colide com paredes de 0.32 de
-    // colisor, metade 0.16) sem encaixar; Y=1.0 com offset -0.4 cobre
-    // ~0.22..2.22 (passa por baixo de macas/cadeiras e nao atravessa parede).
-    cam.ellipsoid = new Vector3(0.15, 1.0, 0.15);
-    cam.ellipsoidOffset = new Vector3(0, -0.4, 0);
+    // Ellipsoid da camera: corpo do jogador para colisao.
+    // Y=0.6 com offset -0.6 cobre ~0.42..1.62 (do quase-chao ate a camera).
+    // X/Z=0.2 (diametro 0.4) da boa colisao com caixas de props sem impedir
+    // passagem por portas (~1.1m de vao).
+    cam.ellipsoid = new Vector3(0.2, 0.6, 0.2);
+    cam.ellipsoidOffset = new Vector3(0, -0.6, 0);
     cam.attachControl(this.canvas, true);
     // remove inputs de teclado padrao; controlamos no nosso loop
     cam.inputs.removeByType('FreeCameraKeyboardMoveInput');
@@ -463,6 +467,15 @@ export class Game {
 
     // --- cenario (luzes criadas depois da lanterna, indices altos) --------------
     this.world = buildWorld(scene);
+
+    // cache dos materiais animados (piscam todo frame; evita find por nome)
+    this.tubeMat = scene.materials.find(mm => mm.name === 'tube') as (StandardMaterial & { emissiveColor: Color3 }) ?? null;
+    this.redLampMat = scene.materials.find(mm => mm.name === 'redLamp') as (StandardMaterial & { emissiveColor: Color3 }) ?? null;
+    // spots de goteira pre-criados
+    this.dripSpots = [
+      new Vector3(0.9, WALL_H - 0.1, 6), new Vector3(-0.8, WALL_H - 0.1, 17),
+      new Vector3(0.5, WALL_H - 0.1, 29), new Vector3(-6, WALL_H - 0.1, 11),
+    ];
 
     // registra as luzes do cenario no director de culling por distancia
     for (const def of this.world.managedLights) {
@@ -905,17 +918,13 @@ export class Game {
 
     // os tubulos emissivos piscam junto (so os visiveis importam, mas o
     // material e compartilhado -- piscar tudo e barato e da atmosfera)
-    const tubeMat = this.scene.materials.find(mm => mm.name === 'tube');
-    if (tubeMat) {
-      const s = tubeMat as unknown as { emissiveColor: Color3 };
-      s.emissiveColor.set(0.85 * micro, 0.92 * micro, 0.8 * micro);
+    if (this.tubeMat) {
+      this.tubeMat.emissiveColor.set(0.85 * micro, 0.92 * micro, 0.8 * micro);
     }
 
     // --- luz vermelha de emergencia pulsando (emissivo) ---------------------------
-    const redMat = this.scene.materials.find(mm => mm.name === 'redLamp');
-    if (redMat) {
-      const s = redMat as unknown as { emissiveColor: Color3 };
-      s.emissiveColor.set(pulse, 0.05 * pulse, 0.05 * pulse);
+    if (this.redLampMat) {
+      this.redLampMat.emissiveColor.set(pulse, 0.05 * pulse, 0.05 * pulse);
     }
     this.audio.setTension(pulse * 0.4);
 
@@ -926,7 +935,8 @@ export class Game {
 
   private dripAnchor(p: Vector3): Vector3 {
     // goteiras em pontos fixos proximos: escolhe a mais perto dentro do range
-    const spots = [new Vector3(0.9, WALL_H - 0.1, 6), new Vector3(-0.8, WALL_H - 0.1, 17), new Vector3(0.5, WALL_H - 0.1, 29), new Vector3(-6, WALL_H - 0.1, 11)];
+    // (spots pre-criados no buildScene; sem alocacao por frame)
+    const spots = this.dripSpots;
     let best = spots[0], bd = Infinity;
     for (const s of spots) {
       const d = Vector3.DistanceSquared(s, p);
