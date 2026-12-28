@@ -93,10 +93,9 @@ export class Game {
       // carrega os assets gerados (texturas/modelos/imagens) em paralelo com o
       // cenario ja visivel; falhas caem no procedural (fallback)
       this.loadGeneratedAssets().catch(e => console.warn('[assets] etapa falhou:', e));
-      // em testes o loop de render nao roda (NullEngine nao tem GPU)
-      this.engine.runRenderLoop(() => {
-        if (this.scene.activeCamera) this.scene.render();
-      });
+      // loop de render padrao (em testes o NullEngine nao roda; o toggle de FPS
+      // pode trocar para o loop custom depois)
+      this.ensureStandardLoop();
       // aplica a limitacao de framerate inicial (60 por padrao)
       this.applyFpsCap();
       window.addEventListener('resize', () => this.engine.resize());
@@ -461,7 +460,16 @@ export class Game {
     this.flashlightOn = true;
 
     // --- pipeline de pos-processamento ----------------------------------------------
-    const pp = new DefaultRenderingPipeline('pp', true, scene, [cam]);
+    // HDR so em WebGPU: em WebGL2 (ex: Firefox) o framebuffer HDR e instavel e
+    // pode renderizar tela preta. LDR funciona em qualquer lugar.
+    const hdr = this.engine instanceof WebGPUEngine;
+    let pp: DefaultRenderingPipeline;
+    try {
+      pp = new DefaultRenderingPipeline('pp', hdr, scene, [cam]);
+    } catch (e) {
+      console.warn('[pp] pipeline falhou; tentando LDR:', e);
+      pp = new DefaultRenderingPipeline('pp', false, scene, [cam]);
+    }
     pp.fxaaEnabled = true;
     pp.samples = 1;
     // ACES tone mapping
@@ -497,6 +505,11 @@ export class Game {
   }
 
   private bindInput(): void {
+    // versao no canto do menu (injetada pelo vite via __APP_VERSION__)
+    const verEl = document.getElementById('version');
+    if (verEl) {
+      try { verEl.textContent = 'v' + __APP_VERSION__; } catch { verEl.textContent = ''; }
+    }
     const kd = (e: KeyboardEvent) => {
       this.keys.add(e.code);
       if (e.code === 'KeyF') this.toggleFlashlight();
@@ -607,18 +620,61 @@ export class Game {
     }
   }
 
-  /** Limita (ou nao) o framerate do render. 60 = padrao; 0 = sem limite. */
+  /**
+   * Limita (ou nao) o framerate do render.
+   * - 60 (padrao): usa updateTargetFrameRate(60) — estavel em 60.
+   * - 0 (LIVRE): loop custom sem throttle via requestAnimationFrame direto,
+   *   renderizando o mais rapido possivel (o FPS oscila conforme a carga, em
+   *   vez de cravar no refresh do monitor). Cuidado: pode esquentar a GPU.
+   */
   private applyFpsCap(): void {
-    try {
-      if (this.fpsCap > 0) {
-        this.engine.setTargetFrameRate(this.fpsCap);
-      } else {
-        // 0 = sem restricao: usa o refresh do monitor (vsync) sem cap artificial
-        this.engine.setTargetFrameRate(0);
+    if (this.fpsCap > 0) {
+      // volta ao loop padrao do Babylon com cap de fps
+      this.useCustomLoop = false;
+      try {
+        void this.engine.updateTargetFrameRate(this.fpsCap);
+      } catch (e) {
+        console.warn('[fps] updateTargetFrameRate falhou:', e);
       }
-    } catch (e) {
-      console.warn('[fps] setTargetFrameRate falhou:', e);
+      this.ensureRenderLoop();
+    } else {
+      // loop custom: rAF sem throttle (FPS livre de verdade)
+      this.useCustomLoop = true;
+      this.ensureRenderLoop();
     }
+  }
+
+  private useCustomLoop = false;
+  private customLoopRunning = false;
+
+  /** Garante que existe UM render loop ativo (padrao ou custom, nunca ambos). */
+  private ensureRenderLoop(): void {
+    if (this.useCustomLoop) {
+      if (this.customLoopRunning) return;
+      this.customLoopRunning = true;
+      // para o loop padrao se houver
+      try { this.engine.stopRenderLoop(); } catch { /* ignora */ }
+      const tick = () => {
+        if (!this.customLoopRunning) return;
+        if (this.scene && this.scene.activeCamera) this.scene.render();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    } else {
+      // loop padrao do Babylon (com fpsRange/targetFrameRate se setado)
+      if (!this.customLoopRunning) {
+        this.ensureStandardLoop();
+      }
+    }
+  }
+
+  private standardLoopStarted = false;
+  private ensureStandardLoop(): void {
+    if (this.standardLoopStarted || !this.engine) return;
+    this.standardLoopStarted = true;
+    this.engine.runRenderLoop(() => {
+      if (this.scene && this.scene.activeCamera) this.scene.render();
+    });
   }
 
   private toggleFlashlight(): void {
