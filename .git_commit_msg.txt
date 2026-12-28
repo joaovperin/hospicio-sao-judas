@@ -1,18 +1,13 @@
-fix(firefox): pipeline pos-processamento so em WebGPU (WebGL2 comeca sem
-pipeline para nao renderizar tela preta no Firefox)
+diag(firefox): tecla T para testar se o canvas e apresentado (clearColor
+verde + esfera emissiva)
 
-O log [begin] do Firefox mostrou cena correta (canvas 1363x938, cam no
-spawn, 15 luzes, 253 meshes) SEM nenhum erro de render. Como o Chrome
-funciona com WebGPU e o Firefox quebra com WebGL2, o pos-processamento da
-Babylon em WebGL2 e o suspeito: renderiza preto sem lancar erro.
+O [pixels] mostrou PRETO (0,0,0,255) mesmo com pipeline desligado, e a cena
+esta correta (cam/luzes/meshes). Entao o problema nao eh pipeline nem
+composicao de UI: o proprio render da cena sai preto no WebGL2 do Firefox.
 
-- pipeline (bloom/grain/FXAA/vinheta/aberracao) agora so e criado em
-  WebGPU. Em WebGL2 comecemos SEM pipeline (cena renderiza direta).
-  Tecla P liga/desliga o pipeline em qualquer engine.
-- tone mapping ACES/exposure/contrast separados em setupToneMapping(),
-  sempre ligados (configuracao de cena, independe do pipeline).
-- teste de pixel central [pixels] apos o clique: loga se o framebuffer
-  esta preto ou com cor, para diagnosticar se o problema e de render ou
-  de composicao/CSS.
-- teste de pos-processamento ajustado: ACES sempre; pipeline ligavel
-  via togglePipeline.
+- tecla T (canvasPresentTest): pinta o clearColor de verde e cria uma esfera
+  emissiva (disableLighting, sem sombra/texture) 3m a frente da camera.
+  * se o usuario vir verde/vermelho -> o canvas APRESENTA cor e o preto eh da
+    cena (luz/sombra/textura/material)
+  * se continuar preto -> o canvas NAO e apresentado (driver/compositor/
+    Firefox hardware accel)

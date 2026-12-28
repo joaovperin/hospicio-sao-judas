@@ -498,6 +498,11 @@ export class Game {
       // P: alterna o pipeline de pos-processamento (util para diagnosticar tela
       // preta em WebGL2/Firefox — se desligar resolver, o pipeline e a causa)
       if (e.code === 'KeyP') this.togglePipeline();
+      // T: teste de apresentacao do canvas — pinta o clearColor de verde e
+      // coloca uma esfera emissiva a frente. Se o usuario vir verde/esfera, o
+      // canvas apresenta COR e o preto eh da cena (luz/material/texture). Se
+      // continuar preto, o canvas nao esta sendo apresentado (driver/compositor).
+      if (e.code === 'KeyT') this.canvasPresentTest();
     };
     const ku = (e: KeyboardEvent) => this.keys.delete(e.code);
     window.addEventListener('keydown', kd);
@@ -752,6 +757,31 @@ export class Game {
   }
 
   private pipelineEnabled = true;
+
+  /**
+   * Teste de apresentacao do canvas (tecla T). Pinta o clearColor de verde e
+   * cria uma esfera emissiva a frente da camera. Serve para saber se o canvas
+   * WebGL2 esta sendo APRESENTADO no Firefox:
+   * - vir verde/esfera -> canvas OK, o preto eh da cena (luz/material/texture)
+   * - continuar preto  -> canvas nao e apresentado (driver/compositor/Firefox)
+   */
+  private canvasPresentTest(): void {
+    const scene = this.scene;
+    // fundo verde forte (bem longe do preto natural do hospicio)
+    scene.clearColor = new Color4(0, 0.6, 0, 1);
+    // esfera emissiva (nao depende de luz) a 3m a frente da camera
+    const fwd = this.camera.getDirection(Vector3.Forward());
+    const pos = this.camera.position.add(fwd.scale(3));
+    const sphere = MeshBuilder.CreateSphere('presentTest', { diameter: 1.2 }, scene);
+    sphere.position.copyFrom(pos);
+    const mat = new StandardMaterial('presentTestMat', scene);
+    mat.emissiveColor = new Color3(1, 0.2, 0.2); // vermelho emissivo
+    mat.disableLighting = true;
+    sphere.material = mat;
+    console.info('[presentTest] clearColor=verde + esfera emissiva a 3m a frente. ' +
+      'Se vir verde/vermelho, o canvas apresenta COR (problema eh da cena). ' +
+      'Se continuar preto, o canvas NAO e apresentado (driver/Firefox).');
+  }
 
   private update(): void {
     const dt = Math.min(this.engine.getDeltaTime() / 1000, 0.05);
