@@ -146,6 +146,43 @@ export class HorrorAudio {
       }
     }
     this.pendingSfx = [];
+    // diagnostico: o que carregou de verdade? (tecla 0 no dev toca tudo)
+    console.info('[audio] buffers carregados:',
+      Object.keys(this.sfx).join(', ') || '(nenhum - fallback sintetizado)',
+      this.musicBuffer ? '| trilha: ok' : '| trilha: FALTA');
+  }
+
+  /** ids dos SFX que tem buffer gerado (para o teste do dev). */
+  loadedSfxIds(): string[] {
+    return Object.keys(this.sfx);
+  }
+
+  hasMusicBuffer(): boolean {
+    return this.musicBuffer !== null;
+  }
+
+  /**
+   * TESTE (dev): toca um SFX gerado por vez, com pausa entre eles, para o
+   * usuario ouvir cada um. Se nao houver buffer, avisa no console.
+   */
+  previewAllSfx(onDone?: () => void): void {
+    if (!this.ctx || !this.master) return;
+    const names = Object.keys(this.sfx);
+    if (!names.length) {
+      console.warn('[audio] nenhum SFX carregado para testar (fallback sempre)');
+      onDone?.();
+      return;
+    }
+    let i = 0;
+    const next = () => {
+      if (i >= names.length) { onDone?.(); return; }
+      const name = names[i++];
+      console.info('[audio] TESTE SFX:', name);
+      this.playSfx(name, undefined, 0.9);
+      const buf = this.sfx[name];
+      setTimeout(next, Math.min((buf ? buf.duration : 2) * 1000 + 600, 6000));
+    };
+    next();
   }
 
   private musicBuffer: AudioBuffer | null = null;

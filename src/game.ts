@@ -543,6 +543,7 @@ export class Game {
         if (e.code === 'KeyP') this.togglePipeline();
         if (e.code === 'KeyT') this.canvasPresentTest();
         if (e.code === 'KeyO') this.stripOverlays();
+        if (e.code === 'Digit0') this.testAllSounds();
       }
     };
     const ku = (e: KeyboardEvent) => this.keys.delete(e.code);
@@ -600,6 +601,36 @@ export class Game {
     });
     this.setupFpsToggle(wrap);
     this.setupGoreToggle(wrap);
+    this.setupAudioTestButton(wrap);
+  }
+
+  /**
+   * Botao de teste de audio (só em DEV): toca um a um todos os SFX gerados
+   * (mp3 do ComfyUI). Se algo nao tocou, o mp3 nao carregou e o jogo esta
+   * caindo no fallback sintetizado. No jogo tambem funciona a tecla 0.
+   */
+  private setupAudioTestButton(anchor: HTMLElement): void {
+    if (!import.meta.env.DEV) return;
+    const btn = document.createElement('button');
+    btn.className = 'vbtn';
+    btn.id = 'audioTest';
+    btn.textContent = 'TESTAR SONS';
+    btn.addEventListener('click', e => {
+      e.stopPropagation(); // nao inicia o jogo
+      this.testAllSounds();
+    });
+    anchor.after(btn);
+  }
+
+  /** Toca todos os SFX carregados em sequencia (log no console). */
+  private testAllSounds(): void {
+    const loaded = this.audio.loadedSfxIds();
+    console.info('[audio] teste: SFX carregados =', loaded.join(', ') || '(nenhum)');
+    if (!loaded.length) {
+      console.warn('[audio] NENHUM mp3 carregou — o jogo so tem fallbacks sintetizados. ' +
+        'Veja os avisos [audio] sfx falhou acima (url/404/decode).');
+    }
+    this.audio.previewAllSfx(() => console.info('[audio] teste concluido'));
   }
 
   /** Botao GORE LEVEL: cicla NO -> SMALL -> MEDIUM -> FULL (persistido). */
