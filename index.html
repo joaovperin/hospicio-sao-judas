@@ -19,7 +19,7 @@
       color: #b8b0a8; cursor: pointer; user-select: none;
       transition: opacity 1.2s ease;
     }
-    #menu.hidden { opacity: 0; pointer-events: none; }
+    #menu.hidden { opacity: 0; pointer-events: none; display: none; }
     #menu h1 {
       font-size: clamp(28px, 6vw, 64px); letter-spacing: 0.35em; margin: 0 0 8px 0;
       color: #7d1f1f; text-shadow: 0 0 18px rgba(140, 20, 20, 0.55);
@@ -57,7 +57,7 @@
       color: #7d746a; font-family: 'Courier New', monospace;
       transition: opacity 0.8s ease;
     }
-    #loading.done { opacity: 0; pointer-events: none; }
+    #loading.done { opacity: 0; pointer-events: none; display: none; }
     #loading .load-title {
       font-size: clamp(20px, 4vw, 40px); letter-spacing: 0.3em; color: #7d1f1f;
       text-shadow: 0 0 14px rgba(140, 20, 20, 0.5); margin-bottom: 28px;

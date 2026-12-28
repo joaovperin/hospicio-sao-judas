@@ -503,6 +503,9 @@ export class Game {
       // canvas apresenta COR e o preto eh da cena (luz/material/texture). Se
       // continuar preto, o canvas nao esta sendo apresentado (driver/compositor).
       if (e.code === 'KeyT') this.canvasPresentTest();
+      // O: remove TODOS os overlays do DOM (menu/loading/hud/fps/version). Se a
+      // cena aparecer, era um overlay preto cobrindo o canvas.
+      if (e.code === 'KeyO') this.stripOverlays();
     };
     const ku = (e: KeyboardEvent) => this.keys.delete(e.code);
     window.addEventListener('keydown', kd);
@@ -778,9 +781,32 @@ export class Game {
     mat.emissiveColor = new Color3(1, 0.2, 0.2); // vermelho emissivo
     mat.disableLighting = true;
     sphere.material = mat;
+    // diagnostico de composicao: geometria/posicao real do canvas no ecran e
+    //有哪些 elementos cobrem ele (pode haver um overlay preto por cima)
+    try {
+      const r = this.canvas.getBoundingClientRect();
+      const cs = getComputedStyle(this.canvas);
+      console.info('[presentTest] canvas rect:', Math.round(r.width) + 'x' + Math.round(r.height),
+        'pos:', Math.round(r.left) + ',' + Math.round(r.top),
+        '| display:', cs.display, '| visibility:', cs.visibility, '| opacity:', cs.opacity, '| z:', cs.zIndex);
+      // lista elementos que cobrem o centro da tela (overlays suspeitos)
+      const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2);
+      const stack = document.elementsFromPoint(cx, cy).map(e => e.id || e.tagName);
+      console.info('[presentTest] elementos no centro (topo->base):', stack.join(' > '));
+    } catch (e) { console.info('[presentTest] diag falhou:', e); }
     console.info('[presentTest] clearColor=verde + esfera emissiva a 3m a frente. ' +
       'Se vir verde/vermelho, o canvas apresenta COR (problema eh da cena). ' +
-      'Se continuar preto, o canvas NAO e apresentado (driver/Firefox).');
+      'Se continuar preto, olhe os logs [presentTest] acima (rect/display/elementos).');
+  }
+
+  /** Remove TODOS os overlays do DOM (depois do teste, isola o canvas). */
+  private stripOverlays(): void {
+    for (const el of Array.from(document.body.children)) {
+      if (el !== this.canvas) {
+        console.info('[strip] removendo overlay:', el.id || el.tagName);
+        el.remove();
+      }
+    }
   }
 
   private update(): void {

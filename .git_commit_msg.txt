@@ -1,13 +1,14 @@
-diag(firefox): tecla T para testar se o canvas e apresentado (clearColor
-verde + esfera emissiva)
+diag(firefox): overlays invisiveis de verdade + diagnostico de composicao
 
-O [pixels] mostrou PRETO (0,0,0,255) mesmo com pipeline desligado, e a cena
-esta correta (cam/luzes/meshes). Entao o problema nao eh pipeline nem
-composicao de UI: o proprio render da cena sai preto no WebGL2 do Firefox.
+O [pixels] leu COR (109 115 86) mas o usuario ve PRETO: o WebGL renderiza
+(perfeitamente no buffer) mas a imagem nao chega na tela. Logo o problema
+NAO eh a cena nem o pipeline, eh composicao/apresentacao: um overlay preto
+covrindo o canvas, ou o canvas nao sendo apresentado.
 
-- tecla T (canvasPresentTest): pinta o clearColor de verde e cria uma esfera
-  emissiva (disableLighting, sem sombra/texture) 3m a frente da camera.
-  * se o usuario vir verde/vermelho -> o canvas APRESENTA cor e o preto eh da
-    cena (luz/sombra/textura/material)
-  * se continuar preto -> o canvas NAO e apresentado (driver/compositor/
-    Firefox hardware accel)
+- #menu.hidden e #loading.done agora usam display:none (nao so opacity:0),
+  garantindo que nao fiquem cobrindo o canvas no Firefox.
+- tecla T agora ALSO loga: rect do canvas (tamanho/posicao), display/
+  visibility/opacity/z-index computados, e a pilha de elementos no centro da
+  tela (elementsFromPoint) — revela se ha overlay preto por cima.
+- tecla O (stripOverlays): remove TODOS os overlays do DOM. Se a cena
+  aparecer, era um overlay cobrindo o canvas.
