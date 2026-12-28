@@ -11,12 +11,14 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 2000,
-    // nao gera sourcemap no build de release (menor bundle, sem warning)
+    // release sem sourcemap (bundle menor). O dev (vite) gera sourcemap
+    // automaticamente para o codigo do projeto (facilita debug).
     sourcemap: false,
   },
-  // deps pre-bundladas (Babylon) nao tem "sources" no mapa: o Firefox reclama
-  // "No sources are declared in this source map". Desligamos o inline de
-  // sourcemap dos deps no dev para os warnings sumirem.
+  // No dev: sourcemap do NOSSO codigo (debug), mas NAO dos deps pre-bundlados
+  // (Babylon). Os deps geram mapas sem "sources" e o Firefox reclama
+  // "No sources are declared in this source map". esbuild.minify identado +
+  // sourcemap inline so no dev; o optimizeDeps nao gera mapa.
   css: { devSourcemap: false },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
