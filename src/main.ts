@@ -1,5 +1,38 @@
 import { Game } from './game';
 
+// ---------------------------------------------------------------------------
+// Patch: WEBGL_debug_renderer_info esta DEPRECEADO no Firefox (warning no
+// console: "use RENDERER"). A Babylon ainda chama gl.getExtension(
+// "WEBGL_debug_renderer_info") para ler vendor/renderer da GPU. Interceptamos
+// getExtension e, quando pedirem essa ext, devolvemos um wrapper que le via
+// gl.getParameter(RENDERER/VENDOR) — o caminho nao deprecado que o Firefox
+// sugere. Assim o aviso some e a info continua disponivel. Inofensivo: se a
+// ext ja existir (Chrome), passthrough normal.
+// ---------------------------------------------------------------------------
+function patchDebugRendererInfo(): void {
+  if (typeof WebGL2RenderingContext === 'undefined') return;
+  const proto = WebGL2RenderingContext.prototype as unknown as {
+    getExtension: (name: string) => unknown;
+  };
+  const origGetExtension = proto.getExtension;
+  proto.getExtension = function (this: WebGL2RenderingContext, name: string): unknown {
+    // Firefox deprecou WEBGL_debug_renderer_info: chamá-la dispara o warning
+    // "use RENDERER". Entao NAO chamamos a original para essa ext; devolvemos
+    // um wrapper que le via getParameter(RENDERER/VENDOR) — o caminho nao
+    // deprecado que o Firefox sugere. Outras exts seguem o fluxo normal.
+    if (name === 'WEBGL_debug_renderer_info') {
+      const vendor = this.getParameter(this.VENDOR);
+      const renderer = this.getParameter(this.RENDERER);
+      return {
+        UNMASKED_VENDOR_WEBGL: vendor,
+        UNMASKED_RENDERER_WEBGL: renderer,
+      };
+    }
+    return origGetExtension.call(this, name);
+  };
+}
+patchDebugRendererInfo();
+
 // Probe REAL de WebGPU: alguns navegadores (ex: Firefox) tem navigator.gpu
 // mas falham na criacao do device/engine da Babylon. Testamos adapter + device
 // de verdade antes de decidir qual engine usar.
