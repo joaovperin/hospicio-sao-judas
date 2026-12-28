@@ -26,12 +26,15 @@ export class HorrorAudio {
       return;
     }
     this.started = true;
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new Ctor();
+    // reusa o ctx/master do preload se existir (evita AudioContext duplo)
+    if (!this.ctx) {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new Ctor();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(this.ctx.destination);
+    }
     const ctx = this.ctx;
-    this.master = ctx.createGain();
-    this.master.gain.value = this.volume;
-    this.master.connect(ctx.destination);
 
     // trilha gerada (loop) se o arquivo existir; senao, drone sintetizado
     if (!this.playMusic()) {
@@ -151,6 +154,31 @@ export class HorrorAudio {
       Object.keys(this.sfx).join(', ') || '(nenhum - fallback sintetizado)',
       this.musicBuffer ? '| trilha: ok' : '| trilha: FALTA');
   }
+
+  /**
+   * Pre-carregamento (etapa do loading): decodifica musica + SFX ANTES do
+   * jogo comecar, para o usuario ouvir os mp3 reais desde o inicio e o
+   * diagnostico aparecer no console durante o loading. Idempotente.
+   */
+  async preload(): Promise<void> {
+    if (this.preloadDone) return;
+    this.preloadDone = true;
+    // garante ctx sem tocar nada (start() criaria drone/schedulers)
+    if (!this.ctx) {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new Ctor();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') {
+      // alguns navegadores exigem gesto do usuario; o clique no menu resolve
+      void this.ctx.resume().catch(() => { /* sera retomado no start/begin */ });
+    }
+    await this.decodePending();
+    if (this.musicBuffer && this.started && !this.musicSource) this.playMusic();
+  }
+  private preloadDone = false;
 
   /** ids dos SFX que tem buffer gerado (para o teste do dev). */
   loadedSfxIds(): string[] {

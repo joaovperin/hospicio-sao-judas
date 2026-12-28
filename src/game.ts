@@ -174,7 +174,11 @@ export class Game {
       this.world.casters.push(...gore.meshes);
     }
     next('som...');
+    // pre-carrega e decodifica os mp3 (trilha + SFX) DURANTE o loading:
+    // sem isso o decode so aconteceria depois do clique e o usuario nunca
+    // ouvira os sons gerados (so os fallbacks sintetizados).
     this.audio.loadFiles(manifest);
+    await this.withTimeout(this.audio.preload(), 8000);
     // pre-compila os shaders (PBR, sombras, pos-processamento) para nao travar
     // ao comecar a andar. Sem isso a primeira vez que cada material/luz aparece
     // ha um stutter de compilacao. Tem timeout global: se travar (ex: Firefox
