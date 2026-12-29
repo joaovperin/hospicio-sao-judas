@@ -1,6 +1,11 @@
 // A preferência é uma sugestão. O navegador pode escolher outro adaptador.
 export type GpuPreference = 'auto' | 'high-performance' | 'low-power';
 
+export function adapterLabel(info: { vendor: string; renderer: string }): string {
+  return [info.vendor, info.renderer].filter(field => field && !/^unknown\b/i.test(field)).join(' ')
+    || 'adaptador não identificado pelo navegador';
+}
+
 const GPU_KEY = 'hospicio_gpu_pref';
 
 declare global {

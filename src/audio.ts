@@ -25,26 +25,25 @@ export class HorrorAudio {
   private stepCounter = 0;
   private sfxTimer = 0;
 
-  /** Deve ser chamado a partir de um gesto do usuario (clique). */
-  start(): void {
-    if (this.started) {
-      void this.ctx?.resume();
-      return;
-    }
-    // reusa o ctx/master do preload se existir (evita AudioContext duplo)
+  /** Abrir a saída de som apenas no clique de jogar ou testar áudio. */
+  private openOutput(): AudioContext | null {
     if (!this.ctx) {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!Ctor) return;
+      if (!Ctor) return null;
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
       this.master.gain.value = this.volume;
       this.master.connect(this.ctx.destination);
-    } else {
-      // ctx do preload pode estar suspenso (autoplay); o clique resolve
-      void this.ctx.resume();
     }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    return this.ctx;
+  }
+
+  start(): void {
+    const ctx = this.openOutput();
+    if (!ctx || this.started) return;
     this.started = true;
-    const ctx = this.ctx;
+    if (!this.preloadDone) void this.decodePending(ctx);
 
     const gain = this.master!.gain;
     gain.setValueAtTime(0, ctx.currentTime);
@@ -154,18 +153,16 @@ export class HorrorAudio {
       if (manifest[key]) this.pendingSfx.push([short, assetUrl(manifest[key])]);
     }
     // se o audio ja comecou, decodifica agora
-    if (this.ctx) void this.decodePending();
+    if (this.ctx) void this.decodePending(this.ctx);
   }
 
-  private async decodePending(): Promise<void> {
-    const ctx = this.ctx;
-    if (!ctx) return;
+  private async decodePending(ctx: BaseAudioContext): Promise<void> {
     if (this.pendingMusic) {
       const url = this.pendingMusic;
       this.pendingMusic = null;
       const t = performance.now();
       try {
-        const buf = await this.fetchDecode(url);
+        const buf = await this.fetchDecode(ctx, url);
         this.musicBuffer = buf;
         logDebug(`[audio] trilha decodificada em ${Math.round(performance.now() - t)}ms (${buf.duration.toFixed(1)}s)`);
         // (re)inicia a trilha se o jogo ja comecou sem ela
@@ -177,7 +174,7 @@ export class HorrorAudio {
     for (const [short, url] of this.pendingSfx) {
       const t = performance.now();
       try {
-        this.sfx[short] = await this.fetchDecode(url);
+        this.sfx[short] = await this.fetchDecode(ctx, url);
         logDebug(`[audio] sfx '${short}' decodificado em ${Math.round(performance.now() - t)}ms`);
       } catch (e) {
         logWarn(`[audio] sfx '${short}' falhou em ${Math.round(performance.now() - t)}ms:`, url, e);
@@ -195,20 +192,11 @@ export class HorrorAudio {
    */
   async preload(): Promise<void> {
     if (this.preloadDone) return;
+    if (!window.OfflineAudioContext) return;
+    const decoder = new OfflineAudioContext(2, 1, 48000);
     this.preloadDone = true;
-    // garante ctx sem tocar nada (start() criaria drone/schedulers)
-    if (!this.ctx) {
-      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!Ctor) return;
-      this.ctx = new Ctor();
-      this.master = this.ctx.createGain();
-      this.master.gain.value = this.volume;
-      this.master.connect(this.ctx.destination);
-    }
-    // O contexto suspenso permite decodificar. Só iniciar fontes no clique.
-    this.windBuffer = this.createWindBuffer();
-    await this.decodePending();
-    if (this.musicBuffer && this.started && !this.musicSource) this.playMusic();
+    this.windBuffer = this.createWindBuffer(decoder);
+    await this.decodePending(decoder);
   }
   private preloadDone = false;
 
@@ -231,8 +219,7 @@ export class HorrorAudio {
    * fallback (sintetizado). Loga cada disparo.
    */
   playTestSound(id: string, kind: 'original' | 'fallback'): void {
-    if (!this.ctx || !this.master) return;
-    void this.ctx.resume();
+    if (!this.openOutput() || !this.master) return;
     if (kind === 'original') {
       if (id === 'music') {
         if (this.musicBuffer) {
@@ -265,7 +252,7 @@ export class HorrorAudio {
    * usuario ouvir cada um. Se nao houver buffer, avisa no console.
    */
   previewAllSfx(onDone?: () => void): void {
-    if (!this.ctx || !this.master) return;
+    if (!this.openOutput() || !this.master) return;
     const names = Object.keys(this.sfx);
     if (!names.length) {
       console.warn('[audio] nenhum SFX carregado para testar (fallback sempre)');
@@ -287,11 +274,11 @@ export class HorrorAudio {
   private musicBuffer: AudioBuffer | null = null;
   private musicSource: AudioBufferSourceNode | null = null;
 
-  private async fetchDecode(url: string): Promise<AudioBuffer> {
+  private async fetchDecode(ctx: BaseAudioContext, url: string): Promise<AudioBuffer> {
     const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error('http ' + res.status + ' ' + url);
     const data = await res.arrayBuffer();
-    return await this.ctx!.decodeAudioData(data);
+    return ctx.decodeAudioData(data);
   }
 
   /** Toca a trilha em loop. Retorna false se nao ha buffer (fallback drone). */
@@ -425,8 +412,7 @@ export class HorrorAudio {
   // --- vento: ruido filtrado ---------------------------------------------------
   private windBuffer: AudioBuffer | null = null;
 
-  private createWindBuffer(): AudioBuffer {
-    const ctx = this.ctx!;
+  private createWindBuffer(ctx: BaseAudioContext): AudioBuffer {
     const size = ctx.sampleRate * 4;
     const buf = ctx.createBuffer(1, size, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -443,7 +429,7 @@ export class HorrorAudio {
   private wind(): void {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
-    src.buffer = this.windBuffer ?? this.createWindBuffer();
+    src.buffer = this.windBuffer ?? this.createWindBuffer(ctx);
     src.loop = true;
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';

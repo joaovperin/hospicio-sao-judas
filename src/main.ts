@@ -24,9 +24,12 @@ async function boot(): Promise<void> {
   const pref = loadGpuPref();
   const request = window.gpuSettings ? 'auto' : pref;
   logInfo(`[gpu] preferência: ${prefLabel(pref)}`);
-  // O próprio initAsync negocia os limites com o adaptador. Evita criar
-  // outro dispositivo temporário no boot.
-  if (navigator.gpu) {
+  // Firefox pode expor navigator.gpu sem disponibilizar um adaptador.
+  // Consultar a disponibilidade não cria um segundo dispositivo.
+  const available = await navigator.gpu?.requestAdapter({
+    powerPreference: request === 'auto' ? undefined : request,
+  }).catch(() => null);
+  if (available) {
     try {
       const game = new Game(originalCanvas, true, undefined, request);
       await game.init();
@@ -49,13 +52,9 @@ async function boot(): Promise<void> {
   try {
     const game = new Game(fallbackCanvas, false, undefined, request);
     await game.init();
-    // diagnostico de apresentacao: se o navegador nao apresenta o canvas WebGL
-    // (ex: Firefox sem WebRender -> tela preta), mostra o aviso com o passo a
-    // passo para o usuario corrigir. Nao bloqueia o jogo (o workaround em
-    // codigo pode resolver); o aviso e informativo. Mostra tambem quando ha uma
-    // dica (fix) mesmo com ok=true (ex: lembrete do WebRender no Firefox).
+    // Uma dica genérica em um contexto funcional cobria os controles do menu.
     const diag = diagnose();
-    if (!diag.ok || diag.fix) {
+    if (!diag.ok) {
       console.warn('[diag]', diag.title, '|', diag.detail, diag.fix ? ('\nCORRECAO: ' + diag.fix) : '');
       showDiagWarning(diag);
     }
@@ -80,7 +79,10 @@ function showDiagWarning(diag: { title: string; detail: string; fix?: string }):
       '<span style="color:#a89890;">' + diag.detail + '</span>' +
       (diag.fix ? '<br><span style="color:#c8b8a8;">' + diag.fix + '</span>' : '') +
       '<br><span style="color:#6a5f58;font-size:10px;">(clique para fechar)</span>';
-    box.addEventListener('click', () => box.remove());
+    box.addEventListener('click', event => {
+      event.stopPropagation();
+      box.remove();
+    });
     menu.appendChild(box);
   } catch { /* ignora */ }
 }
