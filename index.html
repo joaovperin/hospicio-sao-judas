@@ -46,6 +46,11 @@
     #menu, #touchControls { -webkit-tap-highlight-color: transparent; }
     #menu button { touch-action: manipulation; }
     #menu button:focus-visible { outline: 2px solid #fff2df; outline-offset: 2px; }
+    .padMenu :is(#menu, #developerPanel) button:focus {
+      animation: none; outline: 2px solid #ffd592; outline-offset: 2px;
+      color: #fff1d7; border-color: #bc804b; background: #491f17;
+      box-shadow: 0 0 16px #cf7c394d;
+    }
     #version {
       position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 11;
       font-size: 11px; color: #988879; letter-spacing: 0.1em;
@@ -137,7 +142,9 @@
     }
     #developerPanel button:disabled { opacity: .4; cursor: default; }
     #pipelineToggle { width: 100%; }
-    #touchControls, #rotateNotice, .touchHint, .touch .desktopHint { display: none; }
+    #touchControls, #rotateNotice, .touchHint, .touch .desktopHint,
+    .padHint, .padMenu .play .desktopHint, .padMenu .play .touchHint, #hud.pad .desktopHint { display: none; }
+    .padMenu .play .padHint, #hud.pad .padHint { display: inline; }
     .touch .touchHint { display: inline; }
     .touch #hud { display: none !important; }
     .touch #menu h1 { font-size: clamp(24px, 4.4vw, 48px); letter-spacing: .17em; }
@@ -224,9 +231,9 @@
     <div class="intro">
       <h1>HOSPÍCIO SÃO&nbsp;JUDAS</h1>
       <h2>ARQUIVOS DO SUBSOLO &mdash; 1974</h2>
-      <button type="button" class="play"><span class="desktopHint">CLIQUE</span><span class="touchHint">TOQUE</span> PARA JOGAR</button>
+      <button type="button" class="play"><span class="desktopHint">CLIQUE</span><span class="touchHint">TOQUE</span><span class="padHint">A / ✕</span> PARA JOGAR</button>
       <div class="hint">
-        <span class="desktopHint">WASD mover · SHIFT correr · F lanterna · ESC pausar<br>Xbox · Esquerdo move · Direito olha<br>Segure R3 para correr · B ou ○ para a lanterna</span>
+        <span class="desktopHint">WASD mover · SHIFT correr · F lanterna · ESC pausar<br>Controle · A / ✕ confirma · START joga<br>Esquerdo move · Direito olha<br>Segure L3 para correr · B / ○ lanterna</span>
         <span class="touchHint">Analógico para andar<br>Até a borda para correr<br>Arraste à direita para olhar<br>Toque no ícone da lanterna</span>
       </div>
     </div>
@@ -245,7 +252,10 @@
     </button>
     <div id="moveStick" aria-hidden="true"><div id="moveThumb"></div></div>
   </div>
-  <div id="hud">WASD MOVER &nbsp;|&nbsp; SHIFT CORRER &nbsp;|&nbsp; <span id="fHint" class="fkey">F LANTERNA</span></div>
+  <div id="hud">
+    <span class="desktopHint">WASD MOVER &nbsp;|&nbsp; SHIFT CORRER</span><span class="padHint">ESQUERDO MOVER &nbsp;|&nbsp; SEGURE L3 PARA CORRER</span>
+    &nbsp;|&nbsp; <span id="fHint" class="fkey"><span class="desktopHint">F</span><span class="padHint">B / ○</span> LANTERNA</span>
+  </div>
   <div id="fps"></div>
   <div id="version"></div>
   <script type="module" src="./src/main.ts"></script>

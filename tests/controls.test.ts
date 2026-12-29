@@ -75,10 +75,10 @@ it('mantém toque disponível quando o navegador bloqueia a API do controle', ()
   expect(getGamepads).toHaveBeenCalledTimes(1);
 });
 
-it('corre enquanto R3 está pressionado e alterna a lanterna só na borda de pressionamento de B', () => {
+it('corre enquanto L3 está pressionado e alterna a lanterna só na borda de pressionamento de B', () => {
   const buttons = Array.from({ length: 12 }, () => ({ pressed: false }));
   getGamepads.mockReturnValue([Object.assign(pad([0, -1, 0, 0]), { buttons })]);
-  buttons[11].pressed = buttons[1].pressed = true;
+  buttons[10].pressed = buttons[1].pressed = true;
   controls.sample(1 / 60);
   controls.sample(1 / 60);
   expect(controls.sprint).toBe(true);
@@ -87,16 +87,32 @@ it('corre enquanto R3 está pressionado e alterna a lanterna só na borda de pre
   controls.sample(1 / 60);
   expect(controls.sprint).toBe(false);
   window.dispatchEvent(new Event('focus'));
-  buttons[11].pressed = false;
+  buttons[10].pressed = false;
   controls.sample(1 / 60);
   expect(controls.sprint).toBe(false);
   expect(toggleFlashlight).toHaveBeenCalledOnce();
   buttons[1].pressed = false;
   controls.sample(1 / 60);
-  buttons[1].pressed = buttons[11].pressed = true;
+  buttons[1].pressed = buttons[10].pressed = true;
   controls.sample(1 / 60);
   expect(toggleFlashlight).toHaveBeenCalledTimes(2);
   getGamepads.mockReturnValue([null]);
+  controls.sample(1 / 60);
+  expect(controls.sprint).toBe(false);
+});
+
+it('usa L3 do controle ativo mesmo com outro conectado e deixa R3 livre', () => {
+  const buttons = Array.from({ length: 12 }, () => ({ pressed: false, value: 0 }));
+  const active = Object.assign(pad([0, -1, 0, 0]), { buttons });
+  getGamepads.mockReturnValue([pad([0, 0, 0, 0]), null, active]);
+  buttons[11].pressed = true;
+  controls.sample(1 / 60);
+  expect(controls.moveY).toBe(-1);
+  expect(controls.sprint).toBe(false);
+  buttons[10].value = 1;
+  controls.sample(1 / 60);
+  expect(controls.sprint).toBe(true);
+  buttons[10].value = 0;
   controls.sample(1 / 60);
   expect(controls.sprint).toBe(false);
 });

@@ -7,6 +7,7 @@ import {
 import { buildWorld, cullStaticWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
 import { PlayerControls } from './controls';
+import { GamepadMenu } from './gamepadMenu';
 import { setupDeveloperOptions } from './developerOptions';
 import { LightDirector, lightBudget } from './lightDirector';
 import { optimizeLighting, cullShadowCasters, cacheFlashlightShadows } from './rendering';
@@ -42,6 +43,7 @@ export class Game {
   private clock = 0;
   private keys = new Set<string>();
   private controls!: PlayerControls;
+  private padMenu!: GamepadMenu;
   private readonly forward = Vector3.Zero();
   private readonly right = Vector3.Zero();
   private readonly movement = Vector3.Zero();
@@ -538,6 +540,8 @@ export class Game {
       } else this.pause();
     });
     this.setupVolumeControl();
+    this.padMenu = new GamepadMenu(this.menuEl, () => this.controls.gamepad(), () => this.begin(true));
+    this.scene.onDisposeObservable.addOnce(() => this.padMenu.dispose());
   }
 
   /** Usa a arte do titulo (Krea) como fundo do menu, se existir. */
@@ -699,11 +703,14 @@ export class Game {
     this.resetMotion();
     this.menuEl.classList.remove('hidden');
     this.audio.setPaused(true);
+    this.padMenu.wake();
   }
 
-  private begin(): void {
+  private begin(fromGamepad = false): void {
     if (this.controls.portrait) return;
+    this.padMenu.stop();
     this.audio.start();
+    this.hudEl.classList.toggle('pad', fromGamepad);
     this.hudEl.style.display = 'block';
     // lanterna comeca desligada: destaca o F ate o jogador ligar
     const fHint = document.getElementById('fHint');
@@ -721,7 +728,8 @@ export class Game {
     // best-effort: se falhar, o jogador ainda ve a cena e pode clicar de novo.
     this.menuEl.classList.add('hidden');
     this.audio.setPaused(false);
-    if (!this.controls.touch) this.tryPointerLock();
+    // A Gamepad API não garante um gesto de usuário válido para o pointer lock.
+    if (!fromGamepad && !this.controls.touch) this.tryPointerLock();
   }
 
   /** Pede pointer lock de forma robusta (Firefox/Chrome/EXE). */
