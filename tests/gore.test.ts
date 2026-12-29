@@ -1,15 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { NullEngine, Scene, TransformNode } from '@babylonjs/core';
 import {
   placeGore, nextGoreLevel, loadGoreLevel,
 } from '../src/gore';
-import type { GoreLevel } from '../src/gore';
 import { buildWorld } from '../src/world';
 
 // ---------------------------------------------------------------------------
 // Testes do sistema de gore (NullEngine): cada nivel cria a quantidade
-// esperada de itens, sem manifest nada quebra (so decals procedurais), e
-// nenhum item de gore vira colisor (jogador passa por cima).
+// esperada de itens (depois do merge por material: 1 mesh por grupo de
+// material), sem manifest nada quebra (so decals procedurais), e nenhum
+// item de gore vira colisor (jogador passa por cima).
 // ---------------------------------------------------------------------------
 
 function makeWorld(): { scene: Scene; world: TransformNode; mats: ReturnType<typeof buildWorld>['mats'] } {
@@ -17,16 +17,6 @@ function makeWorld(): { scene: Scene; world: TransformNode; mats: ReturnType<typ
   const scene = new Scene(engine);
   const w = buildWorld(scene);
   return { scene, world: w.flickerRoot, mats: w.mats };
-}
-
-function countGore(scene: Scene): { meshes: number; decals: number } {
-  let meshes = 0, decals = 0;
-  for (const m of scene.meshes) {
-    if (m.name.startsWith('goreWall')) decals++;
-    else if (m.name.startsWith('goreDrop') || m.name === 'goreViscera') decals++;
-    else if (m.name.startsWith('gore')) meshes++;
-  }
-  return { meshes, decals };
 }
 
 describe('gore level', () => {
@@ -41,38 +31,19 @@ describe('gore level', () => {
     expect(loadGoreLevel()).toBe('SMALL');
   });
 
-  it('NO: so gotas de sangue no chao, sem membros', async () => {
+  it.each([
+    ['NO', 0, 12],
+    ['SMALL', 3, 12],
+    ['MEDIUM', 7, 14],
+    ['FULL', 10, 25], // inclui vísceras
+  ] as const)('%s preserva todos os planos ao mesclar por material', async (level, walls, drops) => {
     const { scene, world, mats } = makeWorld();
-    const res = await placeGore(scene, world, mats, 'NO' as GoreLevel, null);
-    // sem manifest: nenhum GLB; so decals de chao (12 gotas em quartos)
-    const drops = scene.meshes.filter(m => m.name.startsWith('goreDrop'));
-    expect(drops.length).toBe(12); // 6 necropsia + 6 quarto (so 'NO')
-    // sem decalhes de parede em NO
-    expect(scene.meshes.filter(m => m.name.startsWith('goreWall')).length).toBe(0);
-    expect(res.meshes.length).toBe(0); // nenhum membro
-    expect(res.root).toBeTruthy();
-    scene.dispose();
-  });
-
-  it('SMALL: gotas + poucos decalhes de parede', async () => {
-    const { scene, world, mats } = makeWorld();
-    await placeGore(scene, world, mats, 'SMALL' as GoreLevel, null);
-    // paredes: 3 em SMALL (necropsia z=10.5, corredor z=20, quarto z=33)
-    expect(scene.meshes.filter(m => m.name.startsWith('goreWall')).length).toBe(3);
-    // gotas: so as 'NO' (6+6); medium/full ficam de fora
-    expect(scene.meshes.filter(m => m.name.startsWith('goreDrop')).length).toBe(12);
-    scene.dispose();
-  });
-
-  it('FULL: cria tudo que existe em niveis anteriores', async () => {
-    const { scene, world, mats } = makeWorld();
-    await placeGore(scene, world, mats, 'FULL' as GoreLevel, null);
-    const walls = scene.meshes.filter(m => m.name.startsWith('goreWall')).length;
-    const drops = scene.meshes.filter(m => m.name.startsWith('goreDrop')).length;
-    expect(walls).toBe(10); // todas
-    expect(drops).toBe(24); // 12 quartos + 2 medium + 8 corredor + 1 viscera
-    // viscera existe em FULL
-    expect(scene.meshes.filter(m => m.name === 'goreViscera').length).toBe(1);
+    const { decals, meshes } = await placeGore(scene, world, mats, level, null);
+    expect(meshes).toHaveLength(0);
+    expect(decals).toHaveLength(walls ? 2 : 1);
+    const count = (name: string) => (decals.find(m => m.material?.name === name)?.getTotalIndices() ?? 0) / 6;
+    expect(count('goreDropMat')).toBe(drops);
+    expect(count('goreWallMat')).toBe(walls);
     scene.dispose();
   });
 
@@ -87,14 +58,21 @@ describe('gore level', () => {
     scene.dispose();
   });
 
-  it('placeGore nunca lancava excecao com manifest quebrado', async () => {
+  it('mantém o fallback e faz só uma requisição para o mesmo GLB ausente', async () => {
     const { scene, world, mats } = makeWorld();
-    const res = await placeGore(
-      scene, world, mats, 'FULL' as GoreLevel,
-      { gore_arm: 'assets/models/nao_existe.glb' }, // arquivo inexistente
-    );
-    // nao lancou: root existe, sem membros GLB
-    expect(res.root).toBeTruthy();
-    scene.dispose();
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await placeGore(scene, world, mats, 'FULL', { gore_arm: 'assets/models/ausente.glb' });
+      expect(res.meshes).toHaveLength(0);
+      expect(res.decals).toHaveLength(2);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalled();
+      expect(scene.transformNodes.some(n => n.name.endsWith('_glb'))).toBe(false);
+    } finally {
+      request.mockRestore();
+      warn.mockRestore();
+      scene.dispose();
+    }
   });
 });

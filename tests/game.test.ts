@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { NullEngine, Scene, Vector3 } from '@babylonjs/core';
+import { behindWall } from '../src/world';
 import { Game } from '../src/game';
 
 // ---------------------------------------------------------------------------
@@ -89,6 +90,36 @@ describe('Game (NullEngine)', () => {
     // ...mas o LightDirector mantem poucas habilitadas (limite do shader PBR)
     const enabled = lights.filter(l => l.isEnabled() && l.name !== 'flashlight');
     expect(enabled.length).toBeLessThanOrEqual(5);
+  });
+
+  it('alterna o limite no próprio motor sem instalar um segundo loop', () => {
+    const button = document.getElementById('fpsToggle')!;
+    for (let i = 0; i < 3; i++) {
+      button.click();
+      expect(game.engine.maxFPS).toBeUndefined();
+      button.click();
+      expect(game.engine.maxFPS).toBe(120);
+      button.click();
+      expect(game.engine.maxFPS).toBe(60);
+    }
+  });
+
+  it('mantém a escala do 3D independente do limite de FPS e nunca amplia uma janela menor', () => {
+    const canvas = document.querySelector('canvas')!;
+    const button = document.getElementById('resolutionToggle')!;
+    // NullEngine.getHardwareScalingLevel() é constante.
+    const scaling = vi.spyOn(game.engine, 'setHardwareScalingLevel');
+    Object.defineProperty(canvas, 'clientHeight', { value: 1080, configurable: true });
+    for (const scale of [1.2, 1.5, 2, 1]) {
+      button.click();
+      expect(scaling).toHaveBeenLastCalledWith(scale);
+    }
+    Reflect.deleteProperty(canvas, 'clientHeight');
+    for (let i = 0; i < 4; i++) {
+      button.click();
+      expect(scaling).toHaveBeenLastCalledWith(1);
+    }
+    scaling.mockRestore();
   });
 
   it('lanterna e spot light presa a camera com sombra', () => {
@@ -192,5 +223,19 @@ describe('Game (NullEngine)', () => {
     // ellipsoid 0.35 + parede em x~1.6: nunca deve passar de ~1.3
     expect(cam.position.x).toBeLessThan(1.35);
     expect(cam.position.x).toBeGreaterThan(-1);
+  });
+});
+describe('visibilidade pelas portas', () => {
+  it('descarta somente caixas totalmente ocultas e preserva a visão nos dois sentidos', () => {
+    const west = [new Vector3(-8, 0, 13), new Vector3(-6, 2, 15)] as const;
+    const east = [new Vector3(6, 0, 31), new Vector3(9, 2, 34)] as const;
+    const spawn = new Vector3(0, 1.62, 1.5);
+    expect(behindWall(spawn, ...west)).toBe(true);
+    expect(behindWall(spawn, ...east)).toBe(true);
+    expect(behindWall(spawn, new Vector3(6, -0.15, 29), new Vector3(7, 1, 31))).toBe(true);
+    expect(behindWall(new Vector3(0, 1.62, 14), ...west)).toBe(false);
+    expect(behindWall(new Vector3(0, 1.62, 32), ...east)).toBe(false);
+    expect(behindWall(new Vector3(-1.7, 1.62, 14), ...west)).toBe(false);
+    expect(behindWall(new Vector3(-7, 1.62, 14), new Vector3(0, 0, 13), new Vector3(1, 2, 15))).toBe(false);
   });
 });

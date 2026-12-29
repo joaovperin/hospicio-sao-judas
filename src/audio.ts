@@ -1,17 +1,20 @@
 // ---------------------------------------------------------------------------
-// Som ambiente 100% procedural com Web Audio API. Sem arquivos de audio.
+// Web Audio API com arquivos locais e efeitos procedurais.
 // Camadas: drone baixo, zumbido eletrico (fluorescente), vento/gotejamento
 // aleatorio, rangido ocasional de porta, batida cardiaca distante.
 // ---------------------------------------------------------------------------
 
-import { logInfo, logDebug } from './logger';
+import { logInfo, logDebug, logWarn } from './logger';
 import { assetUrl } from './assets';
+
+const VOL_KEY = 'hospicio_volume';
 
 export class HorrorAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private started = false;
   private volume = 0.55;
+  private fadeEnd = 0;
   private listeners: Array<(v: number) => void> = [];
 
   /** Buffers de SFX carregados (id -> AudioBuffer). Fallback: sintese. */
@@ -22,28 +25,33 @@ export class HorrorAudio {
   private stepCounter = 0;
   private sfxTimer = 0;
 
-  /** Deve ser chamado a partir de um gesto do usuario (clique). */
-  start(): void {
-    if (this.started) {
-      void this.ctx?.resume();
-      return;
-    }
-    this.started = true;
-    // reusa o ctx/master do preload se existir (evita AudioContext duplo)
+  /** Abrir a saída de som apenas no clique de jogar ou testar áudio. */
+  private openOutput(): AudioContext | null {
     if (!this.ctx) {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
       this.master.gain.value = this.volume;
       this.master.connect(this.ctx.destination);
-    } else {
-      // ctx do preload pode estar suspenso (autoplay); o clique resolve
-      void this.ctx.resume();
     }
-    const ctx = this.ctx;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    return this.ctx;
+  }
+
+  start(): void {
+    const ctx = this.openOutput();
+    if (!ctx || this.started) return;
+    this.started = true;
+    if (!this.preloadDone) void this.decodePending(ctx);
+
+    const gain = this.master!.gain;
+    gain.setValueAtTime(0, ctx.currentTime);
+    this.fadeEnd = ctx.currentTime + 1.5;
+    gain.linearRampToValueAtTime(this.volume, this.fadeEnd);
 
     // trilha gerada (loop) se o arquivo existir; senao, drone sintetizado
-    if (!this.playMusic()) {
+    if (!this.musicSource && !this.playMusic()) {
       this.drone();
     }
     this.electricalHum();
@@ -52,6 +60,20 @@ export class HorrorAudio {
     this.scheduleCreak();
     this.scheduleHeartbeat();
     this.initSteps();
+  }
+
+  /** Restaura o volume salvo (localStorage); chamado no boot, antes do loading. */
+  restoreVolume(): void {
+    try {
+      const saved = localStorage.getItem(VOL_KEY);
+      if (saved !== null) {
+        const v = parseFloat(saved);
+        if (Number.isFinite(v)) {
+          this.volume = Math.max(0, Math.min(1, v));
+          if (this.master) this.master.gain.value = this.volume;
+        }
+      }
+    } catch { /* localStorage indisponivel */ }
   }
 
   /** Chamado pelo jogo ao entrar/sair de pointer lock (pausa quando ESC). */
@@ -87,12 +109,13 @@ export class HorrorAudio {
     if (this.sfx[name]) this.playSfx(name, pos, 0.8);
   }
 
-  /** Volume 0..1; notifica listeners (UI do menu). */
+  /** Volume 0..1; notifica listeners (UI do menu). Persistido em localStorage. */
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.1);
     }
+    try { localStorage.setItem(VOL_KEY, String(this.volume)); } catch { /* indisponivel */ }
     for (const fn of this.listeners) fn(this.volume);
   }
 
@@ -107,6 +130,7 @@ export class HorrorAudio {
   /** 0..1: usado para modulação (ex: proximidade da luz de emergencia). */
   setTension(t: number): void {
     if (!this.ctx || !this.master) return;
+    if (this.ctx.currentTime < this.fadeEnd) return;
     this.master.gain.setTargetAtTime(this.volume * (0.8 + t * 0.4), this.ctx.currentTime, 0.5);
   }
 
@@ -129,36 +153,36 @@ export class HorrorAudio {
       if (manifest[key]) this.pendingSfx.push([short, assetUrl(manifest[key])]);
     }
     // se o audio ja comecou, decodifica agora
-    if (this.ctx) void this.decodePending();
+    if (this.ctx) void this.decodePending(this.ctx);
   }
 
-  private async decodePending(): Promise<void> {
-    const ctx = this.ctx;
-    if (!ctx) return;
+  private async decodePending(ctx: BaseAudioContext): Promise<void> {
     if (this.pendingMusic) {
       const url = this.pendingMusic;
       this.pendingMusic = null;
+      const t = performance.now();
       try {
-        const buf = await this.fetchDecode(url);
+        const buf = await this.fetchDecode(ctx, url);
         this.musicBuffer = buf;
+        logDebug(`[audio] trilha decodificada em ${Math.round(performance.now() - t)}ms (${buf.duration.toFixed(1)}s)`);
         // (re)inicia a trilha se o jogo ja comecou sem ela
         if (this.started && !this.musicSource) this.playMusic();
       } catch (e) {
-        console.warn('[audio] trilha falhou, usando drone sintetizado:', e);
+        logWarn(`[audio] trilha falhou em ${Math.round(performance.now() - t)}ms, usando drone sintetizado:`, e);
       }
     }
     for (const [short, url] of this.pendingSfx) {
+      const t = performance.now();
       try {
-        this.sfx[short] = await this.fetchDecode(url);
+        this.sfx[short] = await this.fetchDecode(ctx, url);
+        logDebug(`[audio] sfx '${short}' decodificado em ${Math.round(performance.now() - t)}ms`);
       } catch (e) {
-        console.warn('[audio] sfx falhou', url, e);
+        logWarn(`[audio] sfx '${short}' falhou em ${Math.round(performance.now() - t)}ms:`, url, e);
       }
     }
     this.pendingSfx = [];
     // diagnostico: o que carregou de verdade? (tecla 0 no dev toca tudo)
-    console.info('[audio] buffers carregados:',
-      Object.keys(this.sfx).join(', ') || '(nenhum - fallback sintetizado)',
-      this.musicBuffer ? '| trilha: ok' : '| trilha: FALTA');
+    logInfo(`[audio] ${Object.keys(this.sfx).length} efeitos carregados, trilha: ${this.musicBuffer ? 'ok' : 'fallback'}`);
   }
 
   /**
@@ -168,21 +192,11 @@ export class HorrorAudio {
    */
   async preload(): Promise<void> {
     if (this.preloadDone) return;
+    if (!window.OfflineAudioContext) return;
+    const decoder = new OfflineAudioContext(2, 1, 48000);
     this.preloadDone = true;
-    // garante ctx sem tocar nada (start() criaria drone/schedulers)
-    if (!this.ctx) {
-      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new Ctor();
-      this.master = this.ctx.createGain();
-      this.master.gain.value = this.volume;
-      this.master.connect(this.ctx.destination);
-    }
-    if (this.ctx.state === 'suspended') {
-      // alguns navegadores exigem gesto do usuario; o clique no menu resolve
-      void this.ctx.resume().catch(() => { /* sera retomado no start/begin */ });
-    }
-    await this.decodePending();
-    if (this.musicBuffer && this.started && !this.musicSource) this.playMusic();
+    this.windBuffer = this.createWindBuffer(decoder);
+    await this.decodePending(decoder);
   }
   private preloadDone = false;
 
@@ -205,7 +219,7 @@ export class HorrorAudio {
    * fallback (sintetizado). Loga cada disparo.
    */
   playTestSound(id: string, kind: 'original' | 'fallback'): void {
-    if (!this.ctx || !this.master) return;
+    if (!this.openOutput() || !this.master) return;
     if (kind === 'original') {
       if (id === 'music') {
         if (this.musicBuffer) {
@@ -238,7 +252,7 @@ export class HorrorAudio {
    * usuario ouvir cada um. Se nao houver buffer, avisa no console.
    */
   previewAllSfx(onDone?: () => void): void {
-    if (!this.ctx || !this.master) return;
+    if (!this.openOutput() || !this.master) return;
     const names = Object.keys(this.sfx);
     if (!names.length) {
       console.warn('[audio] nenhum SFX carregado para testar (fallback sempre)');
@@ -260,11 +274,11 @@ export class HorrorAudio {
   private musicBuffer: AudioBuffer | null = null;
   private musicSource: AudioBufferSourceNode | null = null;
 
-  private async fetchDecode(url: string): Promise<AudioBuffer> {
-    const res = await fetch(url);
+  private async fetchDecode(ctx: BaseAudioContext, url: string): Promise<AudioBuffer> {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error('http ' + res.status + ' ' + url);
     const data = await res.arrayBuffer();
-    return await this.ctx!.decodeAudioData(data);
+    return ctx.decodeAudioData(data);
   }
 
   /** Toca a trilha em loop. Retorna false se nao ha buffer (fallback drone). */
@@ -396,8 +410,9 @@ export class HorrorAudio {
   }
 
   // --- vento: ruido filtrado ---------------------------------------------------
-  private wind(): void {
-    const ctx = this.ctx!;
+  private windBuffer: AudioBuffer | null = null;
+
+  private createWindBuffer(ctx: BaseAudioContext): AudioBuffer {
     const size = ctx.sampleRate * 4;
     const buf = ctx.createBuffer(1, size, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -408,8 +423,13 @@ export class HorrorAudio {
       last = last * 0.97 + white * 0.03;
       data[i] = last * 3.2;
     }
+    return buf;
+  }
+
+  private wind(): void {
+    const ctx = this.ctx!;
     const src = ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = this.windBuffer ?? this.createWindBuffer(ctx);
     src.loop = true;
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';

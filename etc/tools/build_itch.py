@@ -131,6 +131,24 @@ def write_zip(version: str) -> Path:
     return output
 
 
+def package_itch(version: str, files: list[str], require_optimized: bool) -> Path:
+    if OUTPUT_ROOT.exists():
+        shutil.rmtree(OUTPUT_ROOT)
+    OUTPUT_ROOT.mkdir(parents=True)
+    shutil.copytree(DIST, OUTPUT_ROOT, dirs_exist_ok=True)
+    optimized, missing = copy_static_assets(files, require_optimized)
+    if optimized:
+        subprocess.run(["node", "tools/lod.mjs", str(OUTPUT_ROOT)], cwd=ROOT, check=True)
+    output = write_zip(version)
+    print(f"Pasta para inspecao: {OUTPUT_ROOT.relative_to(ROOT)}")
+    print(f"ZIP: {output.relative_to(ROOT)} ({output.stat().st_size / 1024 / 1024:.1f} MiB)")
+    print(f"Arquivos oficiais copiados: {len(files)}; GLBs otimizados: {len(optimized)}")
+    if missing:
+        print("GLBs usando originais: " + ", ".join(Path(path).name for path in missing))
+    print("index.html esta na raiz do ZIP para o upload HTML5 do itch.io.")
+    return output
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-optimized", action="store_true", help="Falha se qualquer modelo oficial nao tiver copia otimizada atual.")
@@ -138,19 +156,7 @@ def main() -> int:
     pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     print("Gerando build web do Vite...", flush=True)
     run_build()
-    files = load_and_validate_asset_map()
-    if OUTPUT_ROOT.exists():
-        shutil.rmtree(OUTPUT_ROOT)
-    OUTPUT_ROOT.mkdir(parents=True)
-    shutil.copytree(DIST, OUTPUT_ROOT, dirs_exist_ok=True)
-    optimized, missing = copy_static_assets(files, args.require_optimized)
-    output = write_zip(pkg.get("version", "0.0.0"))
-    print(f"Pasta para inspecao: {OUTPUT_ROOT.relative_to(ROOT)}")
-    print(f"ZIP: {output.relative_to(ROOT)} ({output.stat().st_size / 1024 / 1024:.1f} MiB)")
-    print(f"Arquivos oficiais copiados: {len(files)}; GLBs otimizados: {len(optimized)}")
-    if missing:
-        print("GLBs usando originais: " + ", ".join(Path(path).name for path in missing))
-    print("index.html esta na raiz do ZIP para o upload HTML5 do itch.io.")
+    package_itch(pkg["version"], load_and_validate_asset_map(), args.require_optimized)
     return 0
 
 

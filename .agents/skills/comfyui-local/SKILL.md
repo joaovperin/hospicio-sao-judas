@@ -9,6 +9,8 @@ Use esta skill para gerar assets pelo ComfyUI já configurado na máquina do usu
 
 ## Configuração e execução
 
+Para objetos de jogo, leia primeiro o orçamento e a validação em [Modelos 3D](references/modelos3d.md). Planeje geometria, texturas e cópias visíveis antes do lote. Se a tarefa for avaliar GLBs existentes, comece pela inspeção local. Avise e explique dependências ausentes antes de instalar modelos ou nodes.
+
 - O cliente usa `http://127.0.0.1:8188` por padrão. Confirme o endpoint definido em `etc/tools/comfy_client.py`; permita `COMFYUI_BASE_URL` para outra instalação.
 - Workflows versionados ficam em `etc/workflows`. O padrão pode ser substituído com `COMFYUI_WORKFLOW_DIR`.
 - Diretórios de entrada e saída aceitam `COMFYUI_INPUT_DIR` e `COMFYUI_OUTPUT_DIR`; consulte a referência da API para os caminhos locais padrão.

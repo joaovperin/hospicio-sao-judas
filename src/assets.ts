@@ -1,9 +1,9 @@
 import {
   Scene, Mesh, MeshBuilder, TransformNode, Vector3, Texture, AbstractMesh,
-  SceneLoader,
+  LoadAssetContainerAsync, AssetContainer, WebGPUEngine,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import type { Mats } from './materials';
+import { registerDetail } from './detail';
 
 /** Resolve packaged assets beside the current app URL (Vite, itch.io, Electron). */
 export function assetUrl(file: string): string {
@@ -31,16 +31,46 @@ export interface PlacementResult {
   collider: Mesh | null;
 }
 
-/** Carrega um GLB e retorna as mesh filhas do node raiz criado. */
-async function appendGlb(scene: Scene, url: string, container: TransformNode): Promise<AbstractMesh[]> {
-  const before = new Set(scene.meshes);
-  await SceneLoader.AppendAsync('', url, scene, undefined, undefined, '.glb');
-  const added = scene.meshes.filter(m => !before.has(m));
-  const roots = added.filter(m => !m.parent);
-  for (const r of roots) {
-    r.parent = container;
+// Uma importação por arquivo e por cena. Clones compartilham geometria,
+// materiais e texturas, mantendo transformações e colisores independentes.
+const models = new WeakMap<Scene, Map<string, Promise<AssetContainer>>>();
+
+async function loadModel(scene: Scene, url: string): Promise<AssetContainer> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const name = new URL(url).pathname.split('/').pop()!;
+  const detail = fetch(assetUrl('lod/' + decodeURIComponent(name) + '.bin'), {
+    signal: AbortSignal.timeout(5000),
+  }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  const model = await LoadAssetContainerAsync(bytes, scene, { pluginExtension: '.glb', name: url });
+  const data = await detail;
+  const mesh = model.meshes.find(m => m.getTotalVertices() > 0);
+  if (data && mesh instanceof Mesh && mesh.geometry) {
+    await registerDetail(mesh.geometry, bytes, data);
   }
-  return added.filter(m => m.getTotalVertices() > 0);
+  // Durante a carga não há loop de renderização. Enviar os uploads em
+  // lotes evita acumular buffers temporários de todos os GLBs no encoder.
+  const engine = scene.getEngine();
+  if (engine instanceof WebGPUEngine) engine.flushFramebuffer();
+  return model;
+}
+
+async function appendGlb(scene: Scene, url: string, container: TransformNode): Promise<AbstractMesh[]> {
+  let cache = models.get(scene);
+  if (!cache) {
+    cache = new Map();
+    models.set(scene, cache);
+  }
+  let loading = cache.get(url);
+  if (!loading) {
+    loading = loadModel(scene, url);
+    cache.set(url, loading);
+  }
+  const model = await loading;
+  const copy = model.instantiateModelsToScene(undefined, false, { doNotInstantiate: true });
+  for (const root of copy.rootNodes) root.parent = container;
+  return container.getChildMeshes().filter(m => m.getTotalVertices() > 0);
 }
 
 /**
@@ -57,11 +87,8 @@ export async function placeModel(
   const file = manifest?.[placement.model];
   if (!file) return null;
   const url = assetUrl(file);
+  const container = new TransformNode(placement.id + '_glb', scene);
   try {
-    // FileExists nao e tipado publico; usamos fetch HEAD
-    const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
-    if (!head || !head.ok) return null;
-    const container = new TransformNode(placement.id + '_glb', scene);
     container.parent = node;
     const meshes = await appendGlb(scene, url, container);
     if (!meshes.length) { container.dispose(); return null; }
@@ -123,9 +150,11 @@ export async function placeModel(
       collider.position.set(0, h / 2, 0);           // depois a posicao local
       collider.isVisible = false;
       collider.checkCollisions = true;
+      collider.computeWorldMatrix(true);
     }
     return { meshes: vis, collider };
   } catch (e) {
+    container.dispose();
     console.warn('[assets] falha ao carregar', url, e);
     return null;
   }
@@ -134,7 +163,7 @@ export async function placeModel(
 /** Le assets/manifest.json; mapeia id -> arquivo relativo. Null se indisponivel. */
 export async function loadManifest(): Promise<Record<string, string> | null> {
   try {
-    const res = await fetch(assetUrl('assets/manifest.json'));
+    const res = await fetch(assetUrl('assets/manifest.json'), { signal: AbortSignal.timeout(15000) });
     if (!res.ok) return null;
     const data = await res.json() as { assets?: Array<{ id: string; arquivo: string; status: string }> };
     const map: Record<string, string> = {};
@@ -151,18 +180,28 @@ export async function loadManifest(): Promise<Record<string, string> | null> {
 // Texturas dos assets (Krea). Cada uma tem um fallback procedural.
 // ---------------------------------------------------------------------------
 
-export function assetTexture(
-  scene: Scene, manifest: Record<string, string> | null, key: string, url: string,
-  fallback: () => Texture,
-): Texture {
-  const file = manifest?.[key];
-  if (!file) return fallback();
-  const path = url || assetUrl(file);
-  const tex = new Texture(path, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE,
-    undefined, () => {
-      console.warn('[assets] textura nao carregou, usando procedural:', path);
-    });
-  tex.wrapU = Texture.WRAP_ADDRESSMODE;
-  tex.wrapV = Texture.WRAP_ADDRESSMODE;
-  return tex;
+const SURFACES = ['tex_tile', 'tex_wall_peeling', 'tex_concrete', 'tex_ceiling', 'tex_lino', 'tex_rust'] as const;
+export type SurfaceTextures = Partial<Record<typeof SURFACES[number], Texture>>;
+
+/** Gerar o fallback procedural apenas para superfícies ausentes ou com erro. */
+export async function loadSurfaceTextures(
+  scene: Scene, manifest: Record<string, string> | null,
+): Promise<SurfaceTextures> {
+  const textures: SurfaceTextures = {};
+  await Promise.all(SURFACES.map(async key => {
+    const file = manifest?.[key];
+    if (!file) return;
+    try {
+      const tex = await new Promise<Texture>((resolve, reject) => {
+        const t = new Texture(assetUrl(file), scene, false, true, Texture.TRILINEAR_SAMPLINGMODE,
+          () => resolve(t), message => { t.dispose(); reject(new Error(message)); });
+      });
+      tex.anisotropicFilteringLevel = 8;
+      tex.gammaSpace = true;
+      textures[key] = tex;
+    } catch {
+      console.warn('[assets] textura indisponível, usando procedural:', file);
+    }
+  }));
+  return textures;
 }

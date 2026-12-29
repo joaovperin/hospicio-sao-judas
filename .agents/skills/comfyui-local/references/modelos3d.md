@@ -1,109 +1,36 @@
-# Skill: Gerar MODELOS 3D com o ComfyUI (Trellis 2 / Pixal3D — imagem para modelo)
+# Objeto 3D com Trellis 2 e Pixal3D
 
-Gera um modelo 3D texturado (GLB) a partir de UMA imagem. O fluxo é em duas
-etapas: (1) Krea gera a imagem do objeto; (2) Trellis 2 converte a imagem em
-malha + texturas.
+Use uma imagem de referência do objeto inteiro. Quando necessário, prepare a imagem com Krea seguindo [o guia de imagens](imagens.md). Antes do lote, aplique o [orçamento para tempo real](orcamento-3d.md).
 
-## Quando usar
+## Preparar o job
 
-Props de jogo vindos de imagem única: cadeira de rodas, maca, cama, mesa de
-autópsia, suporte de soro, armário, carrinho, cadeira, gaveta de câmara
-fria, corpo coberto por lençol.
+1. Consulte [a API local](api.md) e confirme caminhos, fila e memória disponível pelo endpoint de estatísticas. O padrão é `http://127.0.0.1:8188`, configurável por `COMFYUI_BASE_URL`.
+2. Se gerar a referência, prefira fundo neutro, vista em três quartos e apenas um objeto centralizado. Para o hospital, uma referência típica é uma cadeira de rodas envelhecida em formato quadrado de 1 MP.
+3. Use o diretório real de entrada do servidor. Nesta instalação, a pasta padrão é `ComfyUI-Shared/input` dentro de `Comfy-Desktop` nos dados locais do usuário. Confira o nome retornado pelo upload antes de alimentar o LoadImage. Outra pasta chamada input pode causar o erro Invalid image file.
+4. Na pasta de workflows, preserve `3d_pixal3d_trellis2_image_to_model.json` como origem. Para web, trabalhe em cópia de `3d_pixal3d_trellis2_web_optimized.json`. Confira a implementação do cliente em `etc/tools/comfy_client.py` e do exemplo em `etc/tools/teste_ponta_a_ponta.py`.
 
-## Servidor e diretórios
+## Conferir o JSON no formato API
 
-| Item | Valor |
-|---|---|
-| Base da API | `COMFYUI_BASE_URL` ou `http://127.0.0.1:8188` |
-| Workflow de origem | `etc/workflows/3d_pixal3d_trellis2_image_to_model.json` |
-| Workflow web recomendado | `etc/workflows/3d_pixal3d_trellis2_web_optimized.json` |
-| Pasta de ENTRADA que o LoadImage lê | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\input\` |
-| Pasta de SAÍDA | `%LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\3d\` (prefixo `3d/WebOptimized` no workflow web) |
+Grave cada campo em `inputs` do respectivo nó. Fora desse objeto o servidor pode usar valores de exemplo. Verifique a classe antes de usar o número. Os valores abaixo correspondem à versão web deste projeto.
 
-> A pasta `Comfy-Desktop\input\` existe, mas NÃO é a que o servidor valida:
-> arquivo só lá fora gera `Invalid image file` (HTTP 400 no POST /prompt).
-> Copie a imagem para `ComfyUI-Shared\input\` — é o `--input-directory` real
-> do processo.
-
-## Regra mais importante: formato API
-
-Todos os campos vivem em `node["inputs"]` (ver `comfyui_imagens.md`).
-Escrever fora de `inputs` não gera erro — o ComfyUI roda com os valores de
-exemplo do workflow e você recebe o modelo do exemplo.
-
-## Nós que importam
-
-| Nó | Classe | O que mexer |
+| Nó | Classe | Campo e ação |
 |---|---|---|
-| `"122"` | LoadImage | `image` = nome do arquivo na pasta de input |
-| `"3"`, `"12"`, `"18"`, `"23"` | KSampler | `seed` — troque os 4 a cada geração |
-| `"186"` | DecimateMesh | `target_face_count`: 50000 no workflow web; ajuste conforme o detalhe |
-| `"288"` | PrimitiveInt | resolução de textura: 1024 no workflow web |
-| `"224"` | BakeNormalMapFromMesh | `resolution`: 1024 no workflow web |
-| `"233"` | BakeAmbientOcclusion | `resolution` 1024 (opcional) |
-| `"322"` | Save3DAdvanced | salva o GLB em `3d/` — NÃO mexa em `viewport_state` |
+| 122 | LoadImage | Atribua à imagem o nome retornado pelo servidor |
+| 3, 12, 18, 23 | KSampler | Registre as quatro seeds, mantendo-as para reproduzir e variando-as para novas gerações |
+| 186 | DecimateMesh | Ajuste `target_face_count` conforme o objeto. O exemplo usa 50000 |
+| 288 | PrimitiveInt | Confira `value` de 1024 para a textura |
+| 224 | BakeNormalMapFromMesh | Confira `resolution` de 1024 |
+| 233 | BakeAmbientOcclusion | Confira a oclusão opcional em 1024 |
+| 322 | Save3DAdvanced | Use prefixo próprio de saída e preserve `viewport_state` |
 
-O workflow web usa `filename_prefix` `"3d/WebOptimized"`; os arquivos saem na
-pasta `ComfyUI-Shared\3d\`. O workflow de origem continua disponível para
-modelos que precisem de resolução maior.
+## Conferir a malha antes do lote
 
-## Fluxo completo
+Siga os vínculos reais de `inputs` dos nós de projeção e exportação. Confira se o bake lê o detalhe da malha densa e se a malha de destino tem as mesmas UVs e triangulação da exportação. Se mudar a retopologia ou as costuras, refaça o bake do destino. Valide um exemplar perto e várias cópias na cena conforme o [roteiro de produção e entrega](orcamento-3d.md#da-malha-de-autoria-ao-glb). Registre custo e defeitos antes de replicar o workflow.
 
-1. **Imagem do objeto** (Krea, ver `comfyui_imagens.md`):
-   prompt: `single [objeto], centered, full object visible, plain light
-   gray background, studio lighting, three-quarter view, photorealistic,
-   abandoned, rusty, horror` (1:1, 1 MP).
-2. **Copiar a imagem** UMA a uma para `ComfyUI-Shared\input\` com nome estável
-   (ex.: `hospicio_wheelchair.png`).
-3. **Enviar o workflow web Trellis**; timeout de **40 minutos
-   por modelo** (o fluxo é lento e pesado). **Nunca cancele antes do timeout.**
-4. **Concluído?** Consulte `/history/<prompt_id>`; o GLB sai na chave `"3d"`
-   do nó `"322"` (não em `"images"`!). Baixe com `/view?...&type=output` ou
-   copie de `ComfyUI-Shared\3d\`.
-5. **Valide**: compare a contagem ao alvo (50k faces no workflow web), bounding box plausivel e texturas presentes.
+## Acompanhar e validar
 
-## Code (resumo do que está em `etc/tools/teste_ponta_a_ponta.py`)
-
-```python
-fname = upload_image(png, "hospicio_<obj>.png")   # -> ComfyUI-Shared\input
-wf = json.load(open("etc/workflows/3d_pixal3d_trellis2_web_optimized.json", encoding="utf-8"))
-wf["122"]["inputs"]["image"] = fname
-for k in ("3", "12", "18", "23"):
-    wf[k]["inputs"]["seed"] = random_seed
-wf["186"]["inputs"]["target_face_count"] = 50000
-wf["288"]["inputs"]["value"] = 1024
-# POST /prompt -> wait /history -> node "322" outputs["3d"][0]["filename"]
-```
-
-## Memoria
-
-- Consulte `/system_stats` e rode um modelo por vez.
-- Entre etapas, use `/free` e aguarde a memoria baixar antes de iniciar outro modelo.
-- Se houver erro de memoria, reduza textura ou alvo de faces e registre a configuracao usada.
-- Nao reinicie o ComfyUI para recuperar um job sem conferir queue e history.
-
-## Longos: rode em segundo plano
-
-- Um job pode levar 10–40 min. Rode o script desanexado com log em arquivo
-  (`logs/`), e acompanhe o log — nunca deixe o terminal bloqueado.
-- Timeout de espera: 40 min por modelo; o wait pode ser poll de 5 s em
-  `/history`.
-
-## Uso no jogo (Babylon.js)
-
-- `SceneLoader.AppendAsync('', url, scene)` + `@babylonjs/loaders/glTF`.
-- Normalize a escala por altura/comprimento realista (cadeira de rodas ~1 m,
-  maca ~1,9 m, cama ~2 m, mesa ~2 m, suporte de soro ~1,8 m) via bounding box.
-- Apoie no chão (bounding box mínimo em Y = 0), ative `receiveShadows` e
-  registre como shadow caster; ligue colisores invisíveis se preciso.
-- Mantenha o prop procedural como fallback se o GLB falhar.
-
-## Checklist de depuração
-
-1. `Invalid image file` -> a imagem não está em `ComfyUI-Shared\input\`.
-2. Modelo igual ao de exemplo -> campos fora de `inputs` ou seed repetida
-   (cache).
-3. GLB enorme (60 MB) -> `target_face_count` não reduzido (50k no workflow web).
-4. `outputs` vazio no history -> confira a chave `"3d"` do nó 322 e o
-   fallback: GLB mais novo em `ComfyUI-Shared\3d\`.
-5. Timeout antes de 40 min = você cortou um job que ainda estava rodando.
+- Execute um job de cada vez. Acompanhe o identificador retornado pelo servidor e registre o progresso em log. O cliente consulta o histórico a cada cinco segundos com espera de até 40 minutos por objeto. Se a espera expirar, confira a fila e o histórico antes de repetir. Evite cancelar ou reiniciar uma geração ativa.
+- Na conclusão, procure o GLB na chave `3d` do nó 322. Confira o arquivo de saída pelo histórico e pelo prefixo da versão web `3d/WebOptimized`. A pasta local padrão é `ComfyUI-Shared/3d`. Se o resultado coincidir com o exemplo, confira o campo de entrada e o cache de seeds.
+- Compare dimensões, número real de triângulos, materiais, mapas e tamanho. Um GLB pesado pode ter a maior parte dos bytes nas texturas. Em caso de falta de memória, aguarde o término dos trabalhos, libere recursos pelo cliente local e ajuste o orçamento de uma cópia. Registre as mudanças.
+- Normalize a escala pelo tamanho real e confira o contato com o piso após as transformações. No hospital, use como referências uma cama de 2 m de comprimento, uma maca de 1,9 m e um suporte de soro de 1,8 m de altura. Modele colisores simples e preserve o fallback procedural.
+- Em Babylon.js, compartilhe um AssetContainer por cena e arquivo. Em Three.js, reutilize geometrias, materiais e mapas quando compatíveis. Teste instâncias por região, níveis de detalhe, oclusão e sombras. Confira o orçamento no jogo antes de promover o resultado.

@@ -1,41 +1,47 @@
 import {
   Scene, Color3, Color4, Vector3, UniversalCamera, WebGPUEngine, Engine,
   DefaultRenderingPipeline, ParticleSystem, Texture, SpotLight, HemisphericLight,
-  ShadowGenerator, Light, TransformNode, MeshBuilder, StandardMaterial,
+  ShadowGenerator, RenderTargetTexture, Light, MeshBuilder, StandardMaterial,
   PBRMaterial, Mesh,
 } from '@babylonjs/core';
-import { buildWorld, WorldResult, isEmergencyLight } from './world';
+import { buildWorld, cullStaticWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
-import { LightDirector } from './lightDirector';
-import { loadManifest, placeModel, assetTexture, assetUrl } from './assets';
+import { LightDirector, lightBudget } from './lightDirector';
+import { optimizeLighting, cullShadowCasters, cacheFlashlightShadows } from './rendering';
+import { createWebGpuPipeline } from './postProcessing';
+import { prepareDistantMeshes } from './detail';
+import { loadManifest, placeModel, loadSurfaceTextures, assetUrl } from './assets';
 import {
   placeGore, loadGoreLevel, saveGoreLevel, nextGoreLevel,
 } from './gore';
 import type { GoreLevel } from './gore';
-import { initLogger, logInfo, logDebug, logWarn, logError, toggleLogLevel, logLevel, isElectron } from './logger';
-import type { Mats } from './materials';
+import { logInfo, logDebug, logWarn, logError, toggleLogLevel, logLevel } from './logger';
+import { adapterLabel, loadGpuPref, saveGpuPref, prefLabel, type GpuPreference } from './gpu';
 
 // ---------------------------------------------------------------------------
 // Jogo: cena, camera em primeira pessoa, controles, efeitos e loop.
 // ---------------------------------------------------------------------------
 
 export class Game {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  readonly engine: any; // WebGPUEngine | Engine: sem superclasse comum nos tipos
+  readonly engine: WebGPUEngine | Engine;
   scene!: Scene; // criada em init(), apos a engine inicializar
   private world!: WorldResult;
-  private lightDirector = new LightDirector(5);
+  private lightDirector!: LightDirector;
+  private materialLights!: number;
   private camera!: UniversalCamera;
   private audio = new HorrorAudio();
   private flashlight!: SpotLight;
   private flashlightOn = false;
   // gore level escolhido no menu (persistido em localStorage)
   private goreLevel: GoreLevel = loadGoreLevel();
-  private pipeline!: DefaultRenderingPipeline;
+  private pipeline!: { dispose(): void };
   private dustPS!: ParticleSystem;
   private dripPS!: ParticleSystem;
   private clock = 0;
   private keys = new Set<string>();
+  private readonly forward = Vector3.Zero();
+  private readonly right = Vector3.Zero();
+  private readonly movement = Vector3.Zero();
   private menuEl: HTMLElement;
   private hudEl: HTMLElement;
   private fpsEl: HTMLElement;
@@ -52,10 +58,11 @@ export class Game {
   private dripSpots: Vector3[] = [];
   private canvas: HTMLCanvasElement;
   private engineOverride: Engine | null;
-  // limitacao de framerate: 60 (padrao) ou 0 (sem limite). Toggle no menu.
-  private fpsCap = 60;
+  private fpsCap: 60 | 120 | 0 = 60;
+  private renderHeight = 0;
 
-  constructor(canvas: HTMLCanvasElement, webgpu = true, engineOverride?: Engine) {
+  constructor(canvas: HTMLCanvasElement, webgpu = true, engineOverride?: Engine,
+    powerPreference: GpuPreference = 'auto') {
     this.canvas = canvas;
     this.menuEl = document.getElementById('menu')!;
     this.hudEl = document.getElementById('hud')!;
@@ -67,16 +74,19 @@ export class Game {
       this.engine = engineOverride;
     } else if (webgpu) {
       this.engine = new WebGPUEngine(canvas, {
-        antialias: false, // FXAA do pipeline cuida do aliasing
+        antialias: false,
         stencil: false,
+        // Sem negociar os limites, o device pode ficar no mínimo padrão
+        // mesmo que o adaptador aceite mais blocos de uniforms.
+        setMaximumLimits: true,
+        powerPreference: powerPreference === 'auto' ? undefined : powerPreference,
       });
     } else {
-      // preserveDrawingBuffer: true em WebGL2 contorna um bug de apresentacao do
-    // compositor antigo do Firefox (sem WebRender): o buffer renderiza (o
-    // readPixels le cor) mas a tela fica preta porque o compositor nao faz
-    // presented do canvas. Com preserveDrawingBuffer o conteudo sobrevive ate
-    // a apresentacao. Custo de performance e irrelevante aqui.
-    this.engine = new Engine(canvas, false, { stencil: false, preserveDrawingBuffer: true });
+      this.engine = new Engine(canvas, false, {
+        stencil: false,
+        preserveDrawingBuffer: /firefox/i.test(navigator.userAgent),
+        powerPreference: powerPreference === 'auto' ? 'default' : powerPreference,
+      });
     }
     // IMPORTANTE: a Scene so e criada em init(), depois de engine inicializada.
     // A engine WebGPU so populara _features/_caps dentro do initAsync(); criar
@@ -93,6 +103,7 @@ export class Game {
     this.scene = new Scene(this.engine);
     this.scene.clearColor = new Color4(0.005, 0.006, 0.008, 1);
     this.scene.collisionsEnabled = true;
+    this.scene.skipPointerMovePicking = true;
     this.scene.gravity = new Vector3(0, -0.12, 0);
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogDensity = 0.07;
@@ -104,27 +115,56 @@ export class Game {
     await this.initEngine();
     this.createScene();
     this.showLoading(0.05, 'preparando o hospicio...');
-    this.buildScene();
-    this.bindInput();
     if (!this.engineOverride) {
-      // carrega os assets gerados (texturas/modelos/imagens) em paralelo com o
-      // cenario ja visivel; falhas caem no procedural (fallback)
-      this.loadGeneratedAssets().catch(e => console.warn('[assets] etapa falhou:', e));
-      // loop de render padrao (em testes o NullEngine nao roda; o toggle de FPS
-      // pode trocar para o loop custom depois)
-      this.ensureStandardLoop();
-      // aplica a limitacao de framerate inicial (60 por padrao)
+      this.engine.renderEvenInBackground = false;
       this.applyFpsCap();
-      window.addEventListener('resize', () => this.engine.resize());
-      // diagnostico (util para depurar no navegador via console)
+      const info = this.engine.getInfo();
+      logInfo(`[gpu] ${this.engine.name}: ${adapterLabel(info)}`);
+      this.engine.onContextLostObservable.add(() => {
+        logError('[gpu] contexto de renderização perdido');
+        this.audio.setPaused(true);
+        this.showGpuLostOverlay();
+      });
+      this.engine.onContextRestoredObservable.add(() => {
+        document.getElementById('gpuLost')?.remove();
+        if (this.started && this.menuEl.classList.contains('hidden')) this.audio.setPaused(false);
+      });
+      window.addEventListener('resize', () => this.resizeScene());
       (window as unknown as Record<string, unknown>).__game = this;
+      void this.loadGeneratedAssets().catch(error => {
+        console.error('[loading] falha ao preparar a cena', error);
+        this.showLoading(1, 'Falha ao carregar o jogo. Recarregue a página para tentar novamente.');
+      });
+    } else {
+      this.buildScene();
+      this.bindInput();
     }
   }
 
-  // --- overlay de loading ---------------------------------------------------
+  /** Overlay de recuperacao quando a GPU morre (OOM/crash). */
+  private showGpuLostOverlay(): void {
+    if (document.getElementById('gpuLost')) return;
+    const el = document.createElement('div');
+    el.id = 'gpuLost';
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(5,3,4,0.96);' +
+      'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+      'color:#c8b8a8;font-family:monospace;text-align:center;padding:24px;gap:14px;';
+    el.innerHTML =
+      '<div style="color:#e08080;font-size:18px;letter-spacing:0.15em;">CONEXÃO COM A GPU PERDIDA</div>' +
+      '<div style="max-width:520px;font-size:13px;line-height:1.6;color:#a89890;">' +
+      'Aguardando a recuperação do dispositivo. Se o problema persistir, reinicie o jogo.' +
+      '</div>';
+    const btn = document.createElement('button');
+    btn.textContent = 'RECOMEÇAR';
+    btn.style.cssText = 'margin-top:8px;padding:10px 28px;background:#2a0d0d;color:#e0b0a0;' +
+      'border:1px solid #7d1f1f;font-family:monospace;font-size:14px;cursor:pointer;letter-spacing:0.1em;';
+    btn.addEventListener('click', () => location.reload());
+    el.appendChild(btn);
+    document.body.appendChild(el);
+  }
+
   private loadingEl: HTMLElement | null = null;
   private loadingBar: HTMLElement | null = null;
-  private loadStep = 0;
 
   private showLoading(frac: number, msg: string): void {
     if (!this.loadingEl) {
@@ -155,147 +195,107 @@ export class Game {
 
   /** Aplica os assets gerados pelo ComfyUI; cada um com fallback procedural. */
   private async loadGeneratedAssets(): Promise<void> {
-    const steps = 9;
-    const next = (label: string) => {
-      this.loadStep++;
-      this.showLoading(this.loadStep / steps, label);
-    };
+    const t0 = performance.now();
     const manifest = await loadManifest();
-    logInfo('manifest carregado:', manifest ? Object.keys(manifest).length + ' assets' : 'NULL (fallback procedural)');
-    next('texturas...');
-    this.applyAssetTextures(manifest);
-    next('quadros e cartazes...');
-    this.applyWallArtifacts(manifest);
-    next('objetos 3D...');
-    await this.applyModels(manifest);
-    logDebug('modelos 3D aplicados');
-    next('espetaculo...');
-    // gore: depende do nivel escolhido no menu (NO so tem gotas no chao)
-    const gore = await placeGore(this.scene, this.world.flickerRoot, this.world.mats, this.goreLevel, manifest);
-    if (this.flashShadow) {
-      for (const m of gore.meshes) this.flashShadow.addShadowCaster(m, false);
-      this.world.casters.push(...gore.meshes);
-    }
-    next('som...');
-    // pre-carrega e decodifica os mp3 (trilha + SFX) DURANTE o loading:
-    // sem isso o decode so aconteceria depois do clique e o usuario nunca
-    // ouvira os sons gerados (so os fallbacks sintetizados).
+    this.audio.restoreVolume();
     this.audio.loadFiles(manifest);
-    await this.withTimeout(this.audio.preload(), 8000);
-    // pre-compila os shaders (PBR, sombras, pos-processamento) para nao travar
-    // ao comecar a andar. Sem isso a primeira vez que cada material/luz aparece
-    // ha um stutter de compilacao. Tem timeout global: se travar (ex: Firefox
-    // WebGL2 lento), o loading termina mesmo assim.
-    next('compilando shaders...');
-    await this.withTimeout(this.precompileShaders(), 12000);
-    this.hideLoading();
-  }
+    const audioReady = this.audio.preload().catch(error => console.warn('[audio] preload', error));
+    this.setupTitleArt(manifest);
+    this.showLoading(0.15, 'texturas e cartazes...');
+    this.buildScene(await loadSurfaceTextures(this.scene, manifest));
+    this.applyWallArtifacts(manifest);
+    this.showLoading(0.3, 'objetos 3D...');
+    await this.applyModels(manifest);
+    this.showLoading(0.6, 'detalhes do cenário...');
+    const gore = await placeGore(this.scene, this.world.flickerRoot, this.world.mats, this.goreLevel, manifest);
+    for (const m of gore.meshes) this.flashShadow?.addShadowCaster(m, false);
+    this.world.casters.push(...gore.meshes);
+    prepareDistantMeshes(this.world.casters);
+    await audioReady;
 
-  /** Resolve `p` ou estoura apos `ms` (nunca deixa o loading travar). */
-  private withTimeout(p: Promise<void>, ms: number): Promise<void> {
-    return Promise.race([
-      p,
-      new Promise<void>(resolve => setTimeout(resolve, ms)),
-    ]);
-  }
-
-  /**
-   * Forca a compilacao de todos os shaders/material antes de comecar a jogar.
-   * Compila cada material (via forceCompilationAsync com uma mesh que o usa)
-   * e renderiza alguns frames com a camera em pontos-chave para que cada
-   * material e configuracao de luz sejam compilados, eliminando o stutter ao
-   * andar. Sem isso a primeira vez que cada material aparece ha um stutter.
-   */
-  private async precompileShaders(): Promise<void> {
-    const scene = this.scene;
-    // 1) compila cada material com uma mesh que ele usa (se houver)
-    for (const mesh of scene.meshes) {
-      if (!mesh.material || mesh.getTotalVertices() === 0) continue;
-      try {
-        // forceCompilationAsync e um metodo de Material; tipamos via any
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (mesh.material as any).forceCompilationAsync(mesh);
-      } catch {
-        // material pode nao suportar; segue
+    // O loader glTF 7.x aumenta maxSimultaneousLights de TODOS os materiais
+    // para scene.lights.length, incluindo luzes desligadas. Corrigir depois
+    // da última importação, antes de compilar o primeiro material.
+    for (const mat of this.scene.materials) {
+      if (mat instanceof StandardMaterial || mat instanceof PBRMaterial) {
+        mat.maxSimultaneousLights = this.materialLights;
       }
     }
-    // 1b) liga TODAS as luzes gerenciadas durante o precompile: o LightDirector
-    //     desliga as distantes, mas o shader precisa compilar com o maximo de
-    //     luzes que podem aparecer juntas perto do jogador (evita stutter ao
-    //     andar quando o director liga uma luz e o shader recompila).
-    const managed = this.world.managedLights.map(d => d.light);
-    for (const l of managed) l.setEnabled(true);
-    // 2) renderiza alguns frames com a camera em pontos do mapa para garantir
-    //    que luzes/pipelines/sombras sejam compilados nas configuracoes que
-    //    vao aparecer durante o jogo. try/finally garante que a camera VOLTA
-    //    ao spawn mesmo se algo estourar (timeout, excecao).
-    const cam = this.camera;
-    const savedPos = cam.position.clone();
-    try {
-      // spots cobrindo corredor (inicio/meio/fim), necropsia (frente/fundo) e
-      // quarto do hospicio (porta/meio/fundo): quanto mais coberto, menos
-      // compilacao sob demanda quando o jogador andar.
-      const spots = [
-        new Vector3(0, 1.62, 2), new Vector3(0, 1.62, 14), new Vector3(0, 1.62, 32),
-        new Vector3(0, 1.62, 42), new Vector3(-7, 1.62, 13), new Vector3(-10, 1.62, 18),
-        new Vector3(6, 1.62, 32), new Vector3(9, 1.62, 36),
-      ];
-      for (const p of spots) {
-        cam.position.copyFrom(p);
-        // espera um frame real (para compilar) com timeout de seguranca: se o
-        // render loop nao disparar (cena nao pronta), nao trava o loading
-        await new Promise<void>(resolve => {
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            scene.onAfterRenderObservable.remove(obs);
-            resolve();
-          };
-          const obs = scene.onAfterRenderObservable.addOnce(finish);
-          setTimeout(finish, 250);
-        });
-      }
-    } finally {
-      cam.position.copyFrom(savedPos);
-      // devolve o controle das luzes ao director (ele gerencia por distancia)
-      for (const l of managed) l.setEnabled(false);
-    }
-  }
-
-  private applyAssetTextures(manifest: Record<string, string> | null): void {
-    const scene = this.scene;
+    this.lightDirector.update(this.camera.position, 1);
     const mats = this.world.mats;
-    const tryTex = (key: string): Texture | null => {
-      if (!manifest?.[key]) return null;
-      try {
-        return assetTexture(scene, manifest, key, '', () => null as unknown as Texture);
-      } catch {
-        return null;
-      }
-    };
-    const tune = (mat: PBRMaterial, t: Texture | null, u: number, v: number) => {
-      if (!t) return;
-      mat.albedoTexture = t;
-      t.uScale = u;
-      t.vScale = v;
-      t.anisotropicFilteringLevel = 8;
-      t.gammaSpace = true; // sRGB para albedo
-    };
-    tune(mats.tileUpper, tryTex('tex_tile'), 6, 1.6);
-    tune(mats.wallLower, tryTex('tex_wall_peeling'), 6, 1.6);
-    tune(mats.concrete, tryTex('tex_concrete'), 3, 3);
-    tune(mats.ceiling, tryTex('tex_ceiling'), 3, 3);
-    tune(mats.floor, tryTex('tex_lino'), 8, 40);
-    const rust = tryTex('tex_rust');
-    if (rust) {
-      mats.rust.albedoTexture = rust;
-      rust.uScale = 1; rust.vScale = 1;
-      rust.anisotropicFilteringLevel = 8;
-      rust.gammaSpace = true;
-      mats.rustDark.albedoTexture = rust;
+    if (this.engine.isWebGPU) {
+      // Paredes e molduras opacas ocultam fragmentos caros. Repetir o
+      // desenho dos GLBs, portas ou do piso custou mais na Radeon.
+      for (const mat of [mats.wallLower, mats.tileUpper, mats.wood]) mat.needDepthPrePass = true;
     }
-    logDebug('texturas aplicadas (procedurais + geradas quando existirem)');
+    optimizeLighting(this.scene, mats);
+    this.showLoading(0.75, 'compilando shaders...');
+    await this.warmup();
+    cullStaticWorld(this.scene);
+    if (this.flashShadow) {
+      cullShadowCasters(this.flashShadow);
+      cacheFlashlightShadows(this.flashShadow, this.camera);
+    }
+    this.bindInput();
+    this.hideLoading();
+    logInfo(`[loading] concluído em ${Math.round(performance.now() - t0)}ms`);
+  }
+
+  /** Compila também as malhas fora do campo de visão sem mover a câmera.
+   * O fim do render da cena ainda antecede o envio dos comandos no WebGPU.
+   * Aguarda a fila só no loading, nunca no caminho normal de cada quadro. */
+  private async warmup(): Promise<void> {
+    const { scene, engine } = this;
+    const deadline = performance.now() + 30000;
+    const frame = async () => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      engine.beginFrame();
+      try { scene.render(); } finally { engine.endFrame(); }
+    };
+    scene.skipFrustumClipping = true;
+    try {
+      this.flashlight.intensity = 30;
+      // Goteiras emitem pouco. Forçar a primeira partícula antes de
+      // apresentar o menu compila também o pipeline de transparência.
+      this.dripPS.emitter = this.dripAnchor(this.camera.position);
+      this.dripPS.manualEmitCount = 1;
+      this.dustPS.manualEmitCount = 1;
+      do {
+        await frame();
+        if (performance.now() > deadline) {
+          logWarn(`[loading] tempo limite de compilação, ${scene.getWaitingItemsCount()} pendências`);
+          break;
+        }
+      } while (!scene.isReady());
+      this.showLoading(0.95, 'preparando iluminação...');
+      await frame();
+    } finally {
+      this.dripPS.manualEmitCount = -1;
+      this.dustPS.manualEmitCount = -1;
+      scene.skipFrustumClipping = false;
+      this.flashlight.intensity = 0;
+      const map = this.flashShadow?.getShadowMap();
+      if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+    }
+    await frame();
+    if (engine instanceof WebGPUEngine) {
+      await engine._device.queue.onSubmittedWorkDone();
+    } else if (engine.webGLVersion >= 2) {
+      // Alguns drivers terminam de especializar os programas nos primeiros
+      // desenhos. Aquecer também a cena com o descarte normal da câmera.
+      for (let i = 0; i < 8; i++) await frame();
+      const gl = this.canvas.getContext('webgl2')!;
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!fence) return;
+      gl.flush();
+      try {
+        while (performance.now() < deadline && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          await new Promise(resolve => setTimeout(resolve, 8));
+        }
+      } finally {
+        gl.deleteSync(fence);
+      }
+    }
   }
 
   /** Quadros/cartazes gerados pendurados nas paredes + prontuario na mesa. */
@@ -313,23 +313,25 @@ export class Game {
     for (const p of posters) {
       const file = manifest[p.key];
       if (!file) continue;
-      const url = '/' + file;
+      const url = assetUrl(file);
       const plane = MeshBuilder.CreatePlane('poster_' + p.key, { width: p.w, height: p.h }, scene);
       plane.position.set(p.x, p.y, p.z);
-      plane.rotation.y = p.ry;
+      // CreatePlane tem a face frontal em -Z. Virá-la para dentro da sala.
+      plane.rotation.y = -p.ry;
       const mat = new StandardMaterial('posterMat_' + p.key, scene);
+      mat.needDepthPrePass = this.engine.isWebGPU;
       const tex = new Texture(url, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE,
         undefined, () => { plane.dispose(); mat.dispose(); });
       mat.diffuseTexture = tex;
       mat.specularColor = Color3.Black();
       mat.emissiveColor = new Color3(0.16, 0.15, 0.14); // levemente visivel no escuro
-      mat.maxSimultaneousLights = 6;
       plane.material = mat;
       plane.parent = world;
       // moldura simples
       const frame = MeshBuilder.CreateBox('posterFrame_' + p.key, { width: p.w + 0.06, height: p.h + 0.06, depth: 0.03 }, scene);
       frame.position.set(p.x + Math.sin(p.ry) * -0.02, p.y, p.z + Math.cos(p.ry) * -0.02);
       frame.rotation.y = p.ry;
+      frame.material = this.world.mats.wood;
       frame.parent = world;
     }
     // prontuario sobre a mesa de autofia
@@ -340,9 +342,8 @@ export class Game {
       plane.rotation.x = Math.PI / 2;
       plane.rotation.z = 0.7;
       const mat = new StandardMaterial('chartMat', scene);
-      mat.diffuseTexture = new Texture('/' + chartFile, scene);
+      mat.diffuseTexture = new Texture(assetUrl(chartFile), scene);
       mat.specularColor = Color3.Black();
-      mat.maxSimultaneousLights = 6;
       plane.material = mat;
       plane.parent = world;
     }
@@ -353,102 +354,48 @@ export class Game {
     if (!manifest) return;
     const scene = this.scene;
     const world = this.world;
-    // alvos: node do world + placement por id de props ja posicionados
-    const targets: Array<{
-      nodeId: string; placement: Parameters<typeof placeModel>[2];
-      procedural: () => void; // recria o procedural se o GLB falhar
-    }> = [];
+    const targets: Parameters<typeof placeModel>[2][] = [];
+    const add = (ids: string[], model: string, size: { targetHeight?: number; targetLength?: number }) => {
+      // Os colisores propCol ficam fora da hierarquia visual e são reutilizados.
+      for (const id of ids) targets.push({ id, model, ...size });
+    };
+    add(['wcM', 'wcW'], 'mdl_wheelchair', { targetHeight: 1 });
+    add(['gurneyM0', 'gurneyM1', 'gurneyW'], 'mdl_gurney', { targetLength: 1.9 });
+    add(['bedW0', 'bedW1', 'bedW2', 'bedW3', 'bedW4'], 'mdl_bed', { targetLength: 2 });
+    add(['autopsyT'], 'mdl_autopsy', { targetLength: 2 });
+    add(['ivM1', 'ivM2', 'ivW'], 'mdl_ivstand', { targetHeight: 1.8 });
+    add(['chW1', 'chW2'], 'mdl_chair', { targetHeight: 0.9 });
 
-    // acha os TransformNodes criados no world pelos ids usados em world.ts
-    const byName = (n: string) => scene.transformNodes.find(t => t.name === n);
-
-    // cadeira de rodas do necropsio (wcM) e do quarto (wcW)
-    for (const nid of ['wcM', 'wcW']) {
-      const node = byName(nid);
+    for (const placement of targets) {
+      const node = scene.getTransformNodeByName(placement.id);
       if (!node) continue;
-      targets.push({
-        nodeId: nid,
-        placement: { id: nid, model: 'mdl_wheelchair', targetHeight: 1.0, collide: true },
-        procedural: () => {}, // o procedural ja foi criado em buildWorld
-      });
-    }
-    // macas (gurneyM0/1 no necropsio, gurneyW no quarto)
-    for (const nid of ['gurneyM0', 'gurneyM1', 'gurneyW']) {
-      const node = byName(nid);
-      if (!node) continue;
-      targets.push({
-        nodeId: nid,
-        placement: { id: nid, model: 'mdl_gurney', targetLength: 1.9, collide: true },
-        procedural: () => {},
-      });
-    }
-    // camas do quarto
-    for (let i = 0; i < 5; i++) {
-      const node = byName('bedW' + i);
-      if (!node) continue;
-      targets.push({
-        nodeId: 'bedW' + i,
-        placement: { id: 'bedW' + i, model: 'mdl_bed', targetLength: 2.0, collide: true },
-        procedural: () => {},
-      });
-    }
-    // mesa de autofia
-    const at = byName('autopsyT');
-    if (at) targets.push({ nodeId: 'autopsyT', placement: { id: 'autopsyT', model: 'mdl_autopsy', targetLength: 2.0, collide: true }, procedural: () => {} });
-    // suportes de soro
-    for (const nid of ['ivM1', 'ivM2', 'ivW']) {
-      const node = byName(nid);
-      if (!node) continue;
-      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_ivstand', targetHeight: 1.8, collide: true }, procedural: () => {} });
-    }
-    // cadeiras do quarto
-    for (const nid of ['chW1', 'chW2']) {
-      const node = byName(nid);
-      if (!node) continue;
-      // chW1 esta tombada (rotacao no node); colisor de pe serviria melhor
-      targets.push({ nodeId: nid, placement: { id: nid, model: 'mdl_chair', targetHeight: 0.9, collide: true }, procedural: () => {} });
-    }
-
-    for (const t of targets) {
-      const node = byName(t.nodeId);
-      if (!node) continue;
-      const res = await placeModel(scene, node, t.placement, manifest);
-      if (!res) {
-        logDebug(`modelo ${t.nodeId}: GLB ausente, mantendo procedural`);
-        continue; // mantem o procedural que ja esta la
-      }
-      logInfo(`modelo ${t.nodeId}: GLB carregado (${t.placement.model})`);
-      // liga o GLB a sombra/colisao existentes
-      for (const m of res.meshes) {
-        if (m instanceof Mesh) {
-          if (this.flashShadow) this.flashShadow.addShadowCaster(m, false);
-          world.casters.push(m);
-        }
-      }
-      if (res.collider) world.colliders.push(res.collider);
-      // desativa o procedural por completo (mantem como fallback: reativar =
-      // setEnabled(true)). O procedural cria um TransformNode interno ('root')
-      // com as meshes dentro, entao desativamos TODOS os descendentes que nao
-      // sao do container _glb (filhas diretas do node que nao sejam o glb).
-      const glbContainer = scene.transformNodes.find(n => n.name === t.nodeId + '_glb');
-      if (glbContainer) {
-        // desativa o procedural: tudo que eh filho direto do node e NAO o container glb
-        for (const child of node.getChildMeshes()) {
-          if (child.parent === node) child.setEnabled(false);
-        }
-        // desativa tambem os TransformNodes internos do procedural (root etc.)
-        for (const child of node.getChildren()) {
-          if (child !== glbContainer && child instanceof TransformNode) {
-            child.setEnabled(false);
-          }
-        }
+      const procedural = node.getChildren();
+      const res = await placeModel(scene, node, placement, manifest);
+      if (!res) continue;
+      for (const child of procedural) child.dispose();
+      for (const mesh of res.meshes) {
+        if (!(mesh instanceof Mesh)) continue;
+        this.flashShadow?.addShadowCaster(mesh, false);
+        world.casters.push(mesh);
       }
     }
+    world.casters = world.casters.filter(m => !m.isDisposed());
   }
 
   private flashShadow: ShadowGenerator | null = null;
 
-  private buildScene(): void {
+  private uniformBlockLimit(): number {
+    if (this.engine instanceof WebGPUEngine) {
+      return this.engine.currentLimits.maxUniformBuffersPerShaderStage;
+    }
+    const gl = !this.engineOverride && this.engine.webGLVersion >= 2 && this.canvas.getContext('webgl2');
+    if (gl) {
+      return Math.min(gl.getParameter(gl.MAX_VERTEX_UNIFORM_BLOCKS), gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_BLOCKS));
+    }
+    return 8; // WebGL1 sem blocos de uniforms e NullEngine
+  }
+
+  private buildScene(textures?: Parameters<typeof buildWorld>[1]): void {
     const scene = this.scene;
 
     // --- camera em primeira pessoa ------------------------------------------
@@ -492,7 +439,7 @@ export class Game {
     hemi.groundColor = new Color3(0.08, 0.07, 0.06);
 
     // --- cenario (luzes criadas depois da lanterna, indices altos) --------------
-    this.world = buildWorld(scene);
+    this.world = buildWorld(scene, textures);
 
     // cache dos materiais animados (piscam todo frame; evita find por nome)
     this.tubeMat = scene.materials.find(mm => mm.name === 'tube') as (StandardMaterial & { emissiveColor: Color3 }) ?? null;
@@ -503,12 +450,16 @@ export class Game {
       new Vector3(0.5, WALL_H - 0.1, 29), new Vector3(-6, WALL_H - 0.1, 11),
     ];
 
-    // registra as luzes do cenario no director de culling por distancia
+    const blocks = this.uniformBlockLimit();
+    const budget = lightBudget(blocks, this.world.managedLights);
+    this.materialLights = budget.total;
+    this.lightDirector = new LightDirector(budget.points, true);
+    logInfo(`[gpu] blocos por estágio: ${blocks}, luzes por material: ${budget.total} (${budget.points} locais)`);
     for (const def of this.world.managedLights) {
       this.lightDirector.add(def.light, def.radius, def.baseIntensity, def.priority);
     }
 
-    // sombra suave da lanterna (blur exponential, barato o suficiente para 120fps)
+    // Sombra suave da lanterna.
     const flShadow = new ShadowGenerator(1024, fl);
     flShadow.useBlurExponentialShadowMap = true;
     flShadow.blurKernel = 16;
@@ -534,9 +485,9 @@ export class Game {
     }
 
     // --- particulas: poeira nos feixes de luz ----------------------------------------
-    this.dustPS = makeDust(scene, this.engine);
+    this.dustPS = makeDust(scene);
     // --- gotejamento visual ------------------------------------------------------------
-    this.dripPS = makeDrips(scene, this.engine);
+    this.dripPS = makeDrips(scene);
 
     // luz de emergencia pulsante e tubos piscantes sao animados no update
   }
@@ -553,8 +504,6 @@ export class Game {
       // Teclas de DIAGNOSTICO: so em dev (npm run dev). Nao ficam na release.
       if (import.meta.env.DEV) {
         if (e.code === 'KeyP') this.togglePipeline();
-        if (e.code === 'KeyT') this.canvasPresentTest();
-        if (e.code === 'KeyO') this.stripOverlays();
         if (e.code === 'Digit0') this.toggleAudioTestPanel();
       }
     };
@@ -563,8 +512,14 @@ export class Game {
     window.addEventListener('keyup', ku);
 
     this.menuEl.addEventListener('click', () => this.begin());
+    // Em pointer lock a câmera recebe movimento relativo sem arrastar.
+    // Tentar capturar o mesmo ponteiro no clique gera InvalidStateError no Firefox.
+    const mouse = this.camera.inputs.attached.mouse as { buttons?: number[] } | undefined;
+    const dragButtons = mouse?.buttons;
+    this.canvas.addEventListener('contextmenu', e => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
+      if (mouse && dragButtons) mouse.buttons = locked ? [] : dragButtons;
       if (locked) {
         // lock concedido: esconde o menu (ja escondido no clique, mas garante)
         this.menuEl.classList.add('hidden');
@@ -572,25 +527,20 @@ export class Game {
       } else if (this.started) {
         // lock perdido (ESC ou negacao apos o jogo comecar): pausa e mostra
         // o menu de novo. So age se o jogo ja tinha comecado.
+        this.engine.stopRenderLoop(this.renderFrame);
+        this.keys.clear();
         this.menuEl.classList.remove('hidden');
         this.audio.setPaused(true);
       }
     });
-    this.setupTitleArt();
     this.setupVolumeControl();
   }
 
   /** Usa a arte do titulo (Krea) como fundo do menu, se existir. */
-  private setupTitleArt(): void {
-    fetch(assetUrl('assets/manifest.json'))
-      .then(r => (r.ok ? r.json() : null))
-      .then((data: { assets?: Array<{ id: string; arquivo: string; status: string }> } | null) => {
-        const art = data?.assets?.find(a => a.id === 'img_title' && a.status === 'ok');
-        if (!art) return;
-        this.menuEl.style.background =
-          `linear-gradient(rgba(5,3,4,0.55), rgba(0,0,0,0.85)), url("${assetUrl(art.arquivo)}") center/cover no-repeat`;
-      })
-      .catch(() => { /* menu mantem o gradiente */ });
+  private setupTitleArt(manifest: Record<string, string> | null): void {
+    const art = manifest?.img_title;
+    if (art) this.menuEl.style.background =
+      `linear-gradient(rgba(5,3,4,0.55), rgba(0,0,0,0.85)), url("${assetUrl(art)}") center/cover no-repeat`;
   }
 
   /** Controles de volume no menu (M muda mudo/normal; botao +/- ajusta). */
@@ -613,8 +563,42 @@ export class Game {
     });
     this.setupFpsToggle(wrap);
     this.setupGoreToggle(wrap);
+    this.setupGpuToggle(wrap);
     this.setupAudioTestButton(wrap);
     this.setupLogLevelToggle(wrap);
+  }
+
+  private setupGpuToggle(anchor: HTMLElement): void {
+    const btn = document.createElement('button');
+    btn.className = 'vbtn';
+    btn.id = 'gpuToggle';
+    let pref = loadGpuPref();
+    const info = this.engine.getInfo();
+    const adapter = adapterLabel(info);
+    const updateLabel = () => {
+      const pending = window.gpuSettings && pref !== window.gpuSettings.current;
+      btn.textContent = `PREFERÊNCIA GPU: ${prefLabel(pref)}${pending ? ' (AO REABRIR)' : ''}`;
+      btn.title = `Em uso: ${adapter}. O sistema pode ignorar a preferência.`;
+    };
+    updateLabel();
+    btn.addEventListener('click', async e => {
+      e.stopPropagation(); // nao inicia o jogo
+      // cicla: auto -> high-performance (dedicada) -> low-power (integrada)
+      const next = pref === 'auto' ? 'high-performance'
+        : pref === 'high-performance' ? 'low-power'
+          : 'auto';
+      btn.disabled = true;
+      const saved = await saveGpuPref(next);
+      btn.disabled = false;
+      if (!saved) {
+        btn.textContent = 'ERRO AO SALVAR GPU';
+        return;
+      }
+      pref = next;
+      updateLabel();
+      if (!window.gpuSettings) location.reload();
+    });
+    anchor.after(btn);
   }
 
   /**
@@ -755,8 +739,14 @@ export class Game {
     anchor.after(btn);
   }
 
-  /** Botao para alternar 60 FPS <-> sem limite (para ver ate onde vai). */
+  private resizeScene(): void {
+    const scale = this.renderHeight ? Math.max(1, this.canvas.clientHeight / this.renderHeight) : 1;
+    this.engine.setHardwareScalingLevel(scale);
+  }
+
   private setupFpsToggle(anchor: HTMLElement): void {
+    const row = document.createElement('div');
+    row.className = 'vol';
     const btn = document.createElement('button');
     btn.className = 'vbtn';
     btn.id = 'fpsToggle';
@@ -766,11 +756,24 @@ export class Game {
     updateLabel();
     btn.addEventListener('click', e => {
       e.stopPropagation(); // nao inicia o jogo
-      this.fpsCap = this.fpsCap > 0 ? 0 : 60;
+      this.fpsCap = this.fpsCap === 60 ? 0 : this.fpsCap === 0 ? 120 : 60;
       this.applyFpsCap();
       updateLabel();
     });
-    anchor.after(btn);
+    const resolution = document.createElement('button');
+    resolution.className = 'vbtn';
+    resolution.id = 'resolutionToggle';
+    resolution.title = 'Limita a resolução interna do 3D. O menu e o HUD continuam em resolução nativa.';
+    resolution.textContent = '3D: NATIVA';
+    const heights = [0, 900, 720, 540];
+    resolution.addEventListener('click', e => {
+      e.stopPropagation();
+      this.renderHeight = heights[(heights.indexOf(this.renderHeight) + 1) % heights.length];
+      this.resizeScene();
+      resolution.textContent = this.renderHeight ? `3D: ATÉ ${this.renderHeight}p` : '3D: NATIVA';
+    });
+    row.append(btn, resolution);
+    anchor.after(row);
   }
 
   private begin(): void {
@@ -783,48 +786,9 @@ export class Game {
       this.started = true;
       this.scene.onBeforeRenderObservable.add(() => this.update());
     }
-    if (import.meta.env.DEV) {
-    // diagnostico: ajuda a depurar tela preta (ex: Firefox) via console
-    try {
-      const c = this.canvas;
-      // renderer GPU real (via patch que le RENDERER/VENDOR): se vier
-      // "SwiftShader"/"software", o Firefox esta sem aceleracao de hardware e
-      // isso costuma causar tela preta (buffer com cor mas nao apresentado)
-      let gpu = '?';
-      try {
-        const gl = this.engine._gl;
-        if (gl) gpu = String(gl.getParameter(0x1F01)); // RENDERER
-      } catch { /* ignora */ }
-      console.info('[begin] engine:', this.engine.constructor.name,
-        '| canvas:', c.width + 'x' + c.height,
-        '| cam:', this.camera.position.x.toFixed(1), this.camera.position.y.toFixed(1), this.camera.position.z.toFixed(1),
-        '| luzes:', this.scene.lights.length,
-        '| meshes:', this.scene.meshes.length,
-        '| gpu:', gpu);
-    } catch { /* ignora */ }
-    }
-    if (import.meta.env.DEV) {
-    // teste decisivo de tela preta: le um pixel central DENTRO do frame de
-    // render (onAfterRender), quando o conteudo recem-desenhado ainda esta no
-    // framebuffer. Espera ~10 frames. Loga o resultado para diagnostico
-    // (preto uniforme = problema de render/pipeline; com cor = canvas ok).
-    let pxFrames = 0;
-    const pxObs = this.scene.onAfterRenderObservable.add(() => {
-      pxFrames++;
-      if (pxFrames < 10) return; // espera estabilizar
-      this.scene.onAfterRenderObservable.remove(pxObs);
-      try {
-        const gl = this.engine._gl;
-        if (!gl) { console.info('[pixels] sem _gl'); return; }
-        const px = new Uint8Array(4);
-        gl.readPixels(Math.floor(this.canvas.width / 2), Math.floor(this.canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-        console.info('[pixels] pixel central RGBA:', px[0], px[1], px[2], px[3],
-          (px[0] === 0 && px[1] === 0 && px[2] === 0) ? '-> PRETO' : '-> COM COR');
-      } catch (e) {
-        console.info('[pixels] falha ao ler:', e);
-      }
-    });
-    }
+    this.fpsAccum = 0;
+    this.fpsFrames = 0;
+    this.engine.runRenderLoop(this.renderFrame);
     // Esconde o menu IMEDIATAMENTE no clique, sem depender do pointerlockchange.
     // No Firefox o pointer lock pode nao ser concedido na hora (ou o evento nao
     // disparar), deixando o menu visivel ou a cena presa. O pointer lock e
@@ -850,58 +814,17 @@ export class Game {
     }
   }
 
-  /**
-   * Limita (ou nao) o framerate do render.
-   * - 60 (padrao): loop padrao do Babylon (rAF do engine, trava no vsync do
-   *   monitor ~60). Nao ha API de frame rate neste build do Babylon
-   *   (setTargetFrameRate/updateTargetFrameRate nao existem), entao o "60" e
-   *   simplesmente o loop natural.
-   * - 0 (LIVRE): loop custom com setTimeout(0) — NAO usa requestAnimationFrame
-   *   (rAF trava no refresh do monitor). setTimeout renderiza o mais rapido
-   *   possivel, entao o FPS oscila de verdade conforme a carga (pode passar de
-   *   60 e esquentar a GPU).
-   */
+  private readonly renderFrame = () => this.scene.render();
+
+  // Manter o ciclo beginFrame/endFrame em todos os modos. É no endFrame
+  // que o WebGPU envia os comandos e libera os recursos temporários.
   private applyFpsCap(): void {
-    this.useCustomLoop = this.fpsCap <= 0;
-    this.ensureRenderLoop();
-  }
-
-  private useCustomLoop = false;
-  private customLoopRunning = false;
-
-  /** Garante que existe UM render loop ativo (padrao ou custom, nunca ambos). */
-  private ensureRenderLoop(): void {
-    if (this.useCustomLoop) {
-      if (this.customLoopRunning) return;
-      this.customLoopRunning = true;
-      // para o loop padrao do Babylon se houver
-      try { this.engine.stopRenderLoop(); } catch { /* ignora */ }
-      const tick = () => {
-        if (!this.customLoopRunning) return;
-        if (this.scene && this.scene.activeCamera) this.scene.render();
-        // setTimeout(0) em vez de rAF: nao espera o refresh do monitor
-        setTimeout(tick, 0);
-      };
-      setTimeout(tick, 0);
-    } else {
-      // loop padrao do Babylon (vsync do monitor)
-      if (!this.customLoopRunning) {
-        this.ensureStandardLoop();
-      }
-    }
-  }
-
-  private standardLoopStarted = false;
-  private ensureStandardLoop(): void {
-    if (this.standardLoopStarted || !this.engine) return;
-    this.standardLoopStarted = true;
-    this.engine.runRenderLoop(() => {
-      if (this.scene && this.scene.activeCamera) this.scene.render();
-    });
+    this.engine.maxFPS = this.fpsCap || undefined;
   }
 
   private toggleFlashlight(): void {
     this.flashlightOn = !this.flashlightOn;
+    if (this.flashlightOn) this.flashShadow?.getShadowMap()?.resetRefreshCounter();
     this.flashlight.intensity = this.flashlightOn ? 30 : 0;
     // destaca o comando F no HUD enquanto a lanterna esta desligada
     const fHint = document.getElementById('fHint');
@@ -921,19 +844,19 @@ export class Game {
   private createPipeline(): void {
     const scene = this.scene;
     const cam = this.camera;
-    // HDR so em WebGPU: em WebGL2 (ex: Firefox) o framebuffer HDR e instavel e
-    // pode renderizar tela preta. LDR funciona em qualquer lugar.
-    const hdr = this.engine instanceof WebGPUEngine;
-    let pp: DefaultRenderingPipeline;
-    try {
-      pp = new DefaultRenderingPipeline('pp', hdr, scene, [cam]);
-    } catch (e) {
-      console.warn('[pp] pipeline falhou; tentando LDR:', e);
-      pp = new DefaultRenderingPipeline('pp', false, scene, [cam]);
+    const config = scene.imageProcessingConfiguration;
+    config.vignetteEnabled = true;
+    config.vignetteWeight = 2.6;
+    config.vignetteColor = new Color4(0, 0, 0, 0);
+    config.vignetteCameraFov = 1.1;
+    if (this.engine instanceof WebGPUEngine) {
+      this.pipeline = createWebGpuPipeline(cam);
+      this.pipelineEnabled = true;
+      return;
     }
+    const pp = new DefaultRenderingPipeline('pp', false, scene, [cam], false);
     pp.fxaaEnabled = true;
     pp.samples = 1;
-    this.setupToneMapping();
     // bloom
     pp.bloomEnabled = true;
     pp.bloomThreshold = 0.55;
@@ -942,15 +865,12 @@ export class Game {
     pp.bloomScale = 0.5;
     // vinheta + grao + aberracao cromatica via ImageProcessing post process
     pp.imageProcessingEnabled = true;
-    pp.imageProcessing.vignetteEnabled = true;
-    pp.imageProcessing.vignetteWeight = 2.6;
-    pp.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
-    pp.imageProcessing.vignetteCameraFov = 1.1;
     pp.grainEnabled = true;
     pp.grain.intensity = 14;
     pp.grain.animated = true;
     pp.chromaticAberrationEnabled = true;
     pp.chromaticAberration.aberrationAmount = 14;
+    pp.prepare();
     this.pipeline = pp;
     this.pipelineEnabled = true;
   }
@@ -961,7 +881,8 @@ export class Game {
    */
   private togglePipeline(): void {
     if (this.pipelineEnabled) {
-      try { this.pipeline.dispose(); } catch { /* ignora */ }
+      this.pipeline.dispose();
+      this.scene.imageProcessingConfiguration.vignetteEnabled = false;
       this.pipelineEnabled = false;
       console.info('[pp] pipeline DESLIGADO (tecla P)');
     } else {
@@ -972,60 +893,13 @@ export class Game {
 
   private pipelineEnabled = true;
 
-  /**
-   * Teste de apresentacao do canvas (tecla T). Pinta o clearColor de verde e
-   * cria uma esfera emissiva a frente da camera. Serve para saber se o canvas
-   * WebGL2 esta sendo APRESENTADO no Firefox:
-   * - vir verde/esfera -> canvas OK, o preto eh da cena (luz/material/texture)
-   * - continuar preto  -> canvas nao e apresentado (driver/compositor/Firefox)
-   */
-  private canvasPresentTest(): void {
-    const scene = this.scene;
-    // fundo verde forte (bem longe do preto natural do hospicio)
-    scene.clearColor = new Color4(0, 0.6, 0, 1);
-    // esfera emissiva (nao depende de luz) a 3m a frente da camera
-    const fwd = this.camera.getDirection(Vector3.Forward());
-    const pos = this.camera.position.add(fwd.scale(3));
-    const sphere = MeshBuilder.CreateSphere('presentTest', { diameter: 1.2 }, scene);
-    sphere.position.copyFrom(pos);
-    const mat = new StandardMaterial('presentTestMat', scene);
-    mat.emissiveColor = new Color3(1, 0.2, 0.2); // vermelho emissivo
-    mat.disableLighting = true;
-    sphere.material = mat;
-    // diagnostico de composicao: geometria/posicao real do canvas no ecran e
-    //有哪些 elementos cobrem ele (pode haver um overlay preto por cima)
-    try {
-      const r = this.canvas.getBoundingClientRect();
-      const cs = getComputedStyle(this.canvas);
-      console.info('[presentTest] canvas rect:', Math.round(r.width) + 'x' + Math.round(r.height),
-        'pos:', Math.round(r.left) + ',' + Math.round(r.top),
-        '| display:', cs.display, '| visibility:', cs.visibility, '| opacity:', cs.opacity, '| z:', cs.zIndex);
-      // lista elementos que cobrem o centro da tela (overlays suspeitos)
-      const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2);
-      const stack = document.elementsFromPoint(cx, cy).map(e => e.id || e.tagName);
-      console.info('[presentTest] elementos no centro (topo->base):', stack.join(' > '));
-    } catch (e) { console.info('[presentTest] diag falhou:', e); }
-    console.info('[presentTest] clearColor=verde + esfera emissiva a 3m a frente. ' +
-      'Se vir verde/vermelho, o canvas apresenta COR (problema eh da cena). ' +
-      'Se continuar preto, olhe os logs [presentTest] acima (rect/display/elementos).');
-  }
-
-  /** Remove TODOS os overlays do DOM (depois do teste, isola o canvas). */
-  private stripOverlays(): void {
-    for (const el of Array.from(document.body.children)) {
-      if (el !== this.canvas) {
-        console.info('[strip] removendo overlay:', el.id || el.tagName);
-        el.remove();
-      }
-    }
-  }
-
   private update(): void {
-    const dt = Math.min(this.engine.getDeltaTime() / 1000, 0.05);
+    const elapsed = this.engine.getDeltaTime() / 1000;
+    const dt = Math.min(elapsed, 0.05);
     this.clock += dt;
 
     // --- contador de FPS (media movida de 0.5s, sem custo por frame) ------------
-    this.fpsAccum += dt;
+    this.fpsAccum += this.fpsFrames === 0 ? dt : elapsed;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.5) {
       const fps = Math.round(this.fpsFrames / this.fpsAccum);
@@ -1039,13 +913,15 @@ export class Game {
     // --- movimento WASD + corrida ------------------------------------------------
     const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     cam.speed = sprint ? 0.1 : 0.045;
-    const fwd = cam.getDirection(Vector3.Forward());
+    const fwd = this.forward;
+    cam.getDirectionToRef(Vector3.LeftHandedForwardReadOnly, fwd);
     fwd.y = 0;
     fwd.normalize();
-    const right = cam.getDirection(Vector3.Right());
+    const right = this.right;
+    cam.getDirectionToRef(Vector3.RightReadOnly, right);
     right.y = 0;
     right.normalize();
-    const move = Vector3.Zero();
+    const move = this.movement.setAll(0);
     if (this.keys.has('KeyW')) move.addInPlace(fwd);
     if (this.keys.has('KeyS')) move.subtractInPlace(fwd);
     if (this.keys.has('KeyD')) move.addInPlace(right);
@@ -1125,7 +1001,7 @@ const WALL_H = 3.2;
 // tipos mantidos para leitura futura
 
 // --- particula de poeira flutuante iluminada ----------------------------------
-function makeDust(scene: Scene, engine: Engine): ParticleSystem {
+function makeDust(scene: Scene): ParticleSystem {
   const ps = new ParticleSystem('dust', 220, scene);
   const cv = document.createElement('canvas');
   cv.width = cv.height = 32;
@@ -1155,12 +1031,11 @@ function makeDust(scene: Scene, engine: Engine): ParticleSystem {
   ps.maxEmitPower = 0.05;
   ps.updateSpeed = 0.01;
   ps.start();
-  void engine;
   return ps;
 }
 
 // --- gotejamento visual ---------------------------------------------------------
-function makeDrips(scene: Scene, engine: Engine): ParticleSystem {
+function makeDrips(scene: Scene): ParticleSystem {
   const ps = new ParticleSystem('drips', 60, scene);
   const cv = document.createElement('canvas');
   cv.width = 8; cv.height = 24;
@@ -1193,6 +1068,5 @@ function makeDrips(scene: Scene, engine: Engine): ParticleSystem {
   ps.maxEmitPower = 0.3;
   ps.updateSpeed = 0.012;
   ps.start();
-  void engine;
   return ps;
 }

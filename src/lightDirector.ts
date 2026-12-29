@@ -16,7 +16,28 @@ import { Light, Vector3 } from '@babylonjs/core';
 //  - custo zero de alocacao por frame (listas reusadas)
 // ---------------------------------------------------------------------------
 
+const FADE_END = 1.15;
+const FIXED_LIGHTS = 2; // lanterna e hemisférica
+
+/** Nos shaders deste jogo (Babylon 7), cada luz ocupa um bloco além de
+ * Internals, Scene, Mesh e LeftOver. Não reservar slots para luzes que
+ * nunca se sobrepõem ao longo do corredor, mesmo em GPUs com folga. */
+export function lightBudget(blocks: number, lights: readonly { light: Light; radius: number }[]) {
+  const intervals = lights.map(({ light, radius }) => {
+    const z = light.getAbsolutePosition().z;
+    return { start: z - radius * FADE_END, end: z + radius * FADE_END };
+  });
+  let overlap = 0;
+  for (const { start } of intervals) {
+    const count = intervals.filter(i => i.start <= start && start <= i.end).length;
+    overlap = Math.max(overlap, count);
+  }
+  const points = Math.min(overlap, Math.max(0, blocks - 4 - FIXED_LIGHTS));
+  return { points, total: points + FIXED_LIGHTS };
+}
+
 interface ManagedLight {
+  distance: number;
   light: Light;
   baseIntensity: number;
   radius: number;       // raio nominal de efeito (range da luz)
@@ -28,16 +49,12 @@ interface ManagedLight {
 
 export class LightDirector {
   private managed: ManagedLight[] = [];
-  private maxActive: number;
-  private fadeSpeed = 3.0; // fator por segundo (~0.33s de transicao)
-
-  constructor(maxActive = 5) {
-    this.maxActive = maxActive;
-  }
+  constructor(private readonly maxActive = 5, private readonly fixedSlots = false) {}
 
   /** Registra uma luz gerenciada. baseIntensity e o "volume" maximo dela. */
   add(light: Light, radius: number, baseIntensity: number, priority = 0): void {
     const m: ManagedLight = {
+      distance: Infinity,
       light,
       baseIntensity,
       radius,
@@ -61,41 +78,45 @@ export class LightDirector {
     const k = 1 - Math.pow(0.001, dt);
     for (const m of this.managed) {
       const lp = m.light.getAbsolutePosition();
-      const d = Vector3.Distance(lp, cameraPos);
+      const d = m.distance = Vector3.Distance(lp, cameraPos);
       // histerese: liga dentro do raio, so desliga 15% alem (nao pisca na borda)
-      m.on = d < m.radius ? true : d >= m.radius * 1.15 ? false : m.on;
+      m.on = d < m.radius ? true : d >= m.radius * FADE_END ? false : m.on;
       // alvo de fade: 1 dentro do fadeRadius, decai ate 0 no fim da histerese
       const target = d < m.fadeRadius
         ? 1
-        : d < m.radius * 1.15
-          ? (m.radius * 1.15 - d) / (m.radius * (1.15 - 0.72))
+        : d < m.radius * FADE_END
+          ? (m.radius * FADE_END - d) / (m.radius * FADE_END - m.fadeRadius)
           : 0;
       m.current += (target - m.current) * k;
       if (Math.abs(target - m.current) < 0.005) m.current = target;
-      m.light.setEnabled(m.on || m.current > 0.005);
-      const scale = scaleFn ? scaleFn(m) : 1;
-      m.light.intensity = m.baseIntensity * m.current * scale;
     }
-    this.enforcePriority(cameraPos);
-  }
 
-  /** Se mais luzes ativas que o limite, desliga as de menor prioridade/distancia. */
-  private enforcePriority(cameraPos: Vector3): void {
-    const active = this.managed.filter(m => m.on || m.current > 0.005);
-    if (active.length <= this.maxActive) return;
-    // ordena por (prioridade desc, distancia asc) e desliga o excedente
-    active.sort((a, b) => {
-      if (a.priority !== b.priority) return b.priority - a.priority;
-      return Vector3.Distance(a.light.getAbsolutePosition(), cameraPos)
-        - Vector3.Distance(b.light.getAbsolutePosition(), cameraPos);
-    });
-    for (let i = this.maxActive; i < active.length; i++) {
-      // desliga de vez: sem isso o fade manteria a luz no shader e a
-      // invariante (maximo de luzes) seria violada
-      active[i].on = false;
-      active[i].current = 0;
-      active[i].light.setEnabled(false);
-      active[i].light.intensity = 0;
+    // Escolhe antes de tocar na cena. Ligar e desligar o excedente no
+    // mesmo quadro invalidaria os materiais de todas as malhas a cada vez.
+    this.managed.sort(compareLights);
+    for (let i = 0; i < this.managed.length; i++) {
+      const m = this.managed[i];
+      const selected = i < this.maxActive;
+      if (!selected) {
+        m.on = false;
+        m.current = 0;
+      }
+      // No jogo, preenche os slots sem contribuição com intensidade zero.
+      // O shader vê sempre os mesmos tipos e a mesma quantidade de luzes.
+      const enabled = selected && (this.fixedSlots || active(m));
+      if (m.light.isEnabled() !== enabled) m.light.setEnabled(enabled);
+      m.light.intensity = enabled ? m.baseIntensity * m.current * (scaleFn ? scaleFn(m) : 1) : 0;
     }
   }
+}
+
+function active(m: ManagedLight): boolean {
+  return m.on || m.current > 0.005;
+}
+
+function compareLights(a: ManagedLight, b: ManagedLight): number {
+  const aActive = active(a), bActive = active(b);
+  if (aActive !== bActive) return aActive ? -1 : 1;
+  if (aActive && a.priority !== b.priority) return b.priority - a.priority;
+  return a.distance - b.distance;
 }
