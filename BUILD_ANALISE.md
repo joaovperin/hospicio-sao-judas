@@ -77,8 +77,8 @@ Funciona bem para esse caso e resolve o servidor automaticamente:
 
 ## Recomendação
 
-1. **Para testar no navegador**: `npm run assets:optimize -- --preset balanced`
-   e `npm run build:itch -- --require-optimized`; envie o ZIP gerado ao itch.io.
+1. **Para testar no navegador**, execute `npm run build:itch` e envie o ZIP gerado ao itch.io.
+   O build prepara os GLBs otimizados automaticamente.
 2. **Depois, se quiser exe de verdade**: **Electron** (Opção B) é a escolha
    certa para este projeto — o jogo já é web, o fallback WebGL existe, e o
    servidor embutido elimina o problema de caminhos. Orçamento: ~300 MB e

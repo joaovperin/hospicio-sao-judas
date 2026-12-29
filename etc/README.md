@@ -17,11 +17,10 @@ Comandos principais, na raiz do repositório:
 ```powershell
 python etc/tools/teste_ponta_a_ponta.py
 python etc/tools/run_lote.py --only models
-npm run assets:optimize -- --preset balanced
-npm run build:itch -- --require-optimized
+npm run build:itch
 ```
 
-O otimizador requer `@gltf-transform/cli` (via `npx`) e Pillow. No primeiro uso, `npx` pode baixar a versão fixada da ferramenta do npm registry.
+`build:itch` e `release:all` otimizam automaticamente os GLBs oficiais ausentes ou desatualizados. O primeiro build usa o perfil `balanced`. Para alterar o perfil manualmente, use `npm run assets:optimize -- --preset conservative`. O otimizador requer `@gltf-transform/cli` (via `npx`) e Pillow. No primeiro uso, `npx` pode baixar a versão fixada da ferramenta do npm registry.
 
 ## `workflows/`
 

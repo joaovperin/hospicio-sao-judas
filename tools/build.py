@@ -150,7 +150,7 @@ def main():
     # Reutilizar o mesmo dist validado. Uma falha nos GLBs deve aparecer
     # antes de gastar tempo compactando o executável.
     if args.itch:
-        package_itch(version, asset_files, require_optimized=True)
+        package_itch(version, asset_files)
 
     # 4) electron-builder (portable + dir)
     log("=== electron-builder ===")

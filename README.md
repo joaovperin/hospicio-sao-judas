@@ -36,17 +36,20 @@ Os caminhos de runtime são resolvidos em relação à URL da página. Isso func
 
 ```bash
 npm ci
-npm run assets:optimize -- --preset balanced
-npm run build:itch -- --require-optimized
+npm run build:itch
 ```
 
 O ZIP sai em `release/Hospicio-Sao-Judas-<versao>-itch.zip`, com `index.html` na raiz, pronto para upload como **HTML Game**. A pasta `release/itch/` fica disponível para inspeção. O empacotador valida os hashes de `assets_map.json`, inclui só os arquivos oficiais e seleciona GLBs otimizados que ainda correspondem às origens.
+
+`build:itch` e `release:all` geram os GLBs automaticamente. No primeiro uso, o perfil é `balanced`. Para escolher outro perfil, execute por exemplo `npm run assets:optimize -- --preset conservative` antes do build. O empacotador lê as configurações de `build/optimized-glb/optimization-report.json`, confere os hashes das origens e das cópias e refaz apenas modelos ausentes, alterados ou corrompidos. Se uma conversão falhar, corrija a causa e repita o comando. Os modelos concluídos ficam no cache. A opção antiga `--require-optimized` continua aceita.
 
 Perfis do otimizador: `conservative` preserva todos os triângulos e reduz texturas para até 1536 px; `balanced` usa até 1024 px e simplificação moderada; `aggressive` usa até 512 px e simplificação maior. Os GLBs originais nunca são sobrescritos. Métricas de bytes, dimensões de texturas e triângulos ficam no relatório de otimização. Também é possível ajustar `--texture-size`, `--simplify-ratio`, `--simplify-error`, `--jpeg-quality` e `--files`.
 
 O otimizador usa `@gltf-transform/cli` 4.2.1 via `npx` e Pillow para redimensionar texturas embutidas. O primeiro uso do `npx` requer acesso ao npm registry. O workflow Trellis para exportar novos modelos menores está em `etc/workflows/3d_pixal3d_trellis2_web_optimized.json`; ele não substitui a otimização dos GLBs existentes. Scripts e workflows do ComfyUI ficam em `etc/tools/` e `etc/workflows/`; veja [`etc/README.md`](etc/README.md) e `.agents/skills/`.
 
 A publicação do ZIP no itch.io é manual.
+
+Para este jogo, recomendo **Embed in page** com **960 × 540** (16:9), **Fullscreen Button**, **Click to Play** e **Mobile Friendly** ativados e **Scrollbars** desativado. Esse tamanho define a área inicial na página. O 3D acompanha a janela e respeita o limite escolhido no menu. No celular, o [itch.io inicia em tela cheia](https://itch.io/docs/creators/html5#support-for-mobile-html5-games). Em **Click to launch in fullscreen** também no desktop, não é preciso informar dimensões.
 
 ## Como distribuir (exe Windows — Electron)
 
@@ -57,7 +60,6 @@ com Node.js/npm instalados:
 
 ```powershell
 npm ci
-npm run assets:optimize -- --preset balanced  # necessário para release:all após mudar os GLBs
 npm run release        # bump de patch + validações + build + empacota
 npm run release:zip    # idem + ZIP do diretório empacotado
 npm run release:all    # exe + ZIP Electron + ZIP HTML5 do itch.io
@@ -78,9 +80,12 @@ Saída em `release/`:
 - `Hospicio-Sao-Judas-<versao>-windows.zip` — cópia compactada de `win-unpacked/`.
 - `Hospicio-Sao-Judas-<versao>-itch.zip` — HTML5 com os modelos otimizados.
 
-Distribua o arquivo `*-portable.exe`. Ele pode ser copiado para outra máquina
-Windows; quem joga não precisa instalar Node.js. Para distribuir a pasta
-compactada, use `npm run release:zip` e entregue o ZIP gerado em `release/`.
+Os dois pacotes Windows incluem o Electron e os GLBs originais. O `*-portable.exe`
+extrai um arquivo 7z para uma pasta temporária ao abrir o jogo e limpa a pasta ao
+sair. É prático para entregar um único arquivo. O `*-windows.zip` usa Deflate
+com nível 1 para acelerar o build. Extraia a pasta inteira uma vez e abra
+`Hospicio Sao Judas.exe` dentro dela. Essa opção evita a extração a cada partida.
+Ambas dispensam a instalação de Node.js.
 Para gerar também o ZIP do itch.io na mesma execução, use `npm run release:all`.
 Esse comando faz o bump de versão uma vez no release Electron e usa a mesma
 versão no ZIP HTML5. Para repetir sem incrementar, rode `npm run release:all -- --no-bump`.
@@ -106,6 +111,10 @@ Node instalado na máquina do jogador.
 
 ## Controles
 
+No celular, abra o jogo no navegador e vire o aparelho para **paisagem**. Toque na metade esquerda e deslize o analógico para andar. Arraste o dedo na metade direita para olhar. Use os dois dedos ao mesmo tempo para andar enquanto vira a câmera. Girar para retrato pausa a partida e exibe um aviso. Para retomar, volte à horizontal e toque em **Toque para jogar**.
+
+No controle **Xbox/XInput**, use o analógico esquerdo para andar e o direito para olhar. Empurrar o direito para cima levanta a câmera. Se o navegador ainda não tiver reconhecido o controle, pressione um botão com o jogo em foco. O jogo usa o mapeamento padrão da Gamepad API e mantém teclado e mouse disponíveis.
+
 | Tecla  | Ação             |
 |--------|------------------|
 | Mouse  | Olhar            |
@@ -113,6 +122,10 @@ Node instalado na máquina do jogador.
 | Shift  | Correr           |
 | F      | Lanterna on/off  |
 | ESC    | Pausa (menu)     |
+
+Com `npm run dev`, **Opções Desenvolvedor** reúne o teste individual de sons e o controle de pós-processamento. A tecla `0` abre ou fecha o painel e `P` alterna os efeitos. O botão e esses atalhos ficam fora da versão publicada.
+
+Para testar no Chrome, rode `node tools/test-controls.mjs`. O teste simula multitoque e um controle Xbox, confere a troca de orientação e verifica teclado e mouse após a desconexão. Acrescente `--itch` para testar a pasta gerada por `npm run build:itch` e `--vendor=amd` para exigir uma GPU AMD no teste.
 
 ## Estrutura
 

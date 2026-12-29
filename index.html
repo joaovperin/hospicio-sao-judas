@@ -2,13 +2,13 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <link rel="icon" type="image/x-icon" href="./favicon.ico" />
   <title>Hospício São Judas — 1974</title>
   <style>
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
-      background: #000; overflow: hidden;
+      background: #000; overflow: hidden; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
       font-family: 'Courier New', monospace;
     }
     #renderCanvas { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
@@ -17,27 +17,40 @@
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       background: radial-gradient(ellipse at center, #10060a 0%, #000 75%);
       color: #b8b0a8; cursor: pointer; user-select: none;
-      transition: opacity 1.2s ease;
+      overflow: auto; justify-content: safe center; text-align: center;
+      gap: clamp(14px, 4vh, 36px);
+      padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
     }
     #menu.hidden { opacity: 0; pointer-events: none; display: none; }
+    .intro { min-width: 0; max-width: 100%; flex-shrink: 0; }
     #menu h1 {
-      font-size: clamp(28px, 6vw, 64px); letter-spacing: 0.35em; margin: 0 0 8px 0;
-      color: #7d1f1f; text-shadow: 0 0 18px rgba(140, 20, 20, 0.55);
+      font-size: clamp(22px, 5vw, 64px); letter-spacing: .28em; margin: 0 0 8px; text-wrap: balance;
+      color: #ae3831; text-shadow: 0 0 18px #8c141466, 0 2px 4px #000;
       animation: flicker 4s infinite;
     }
-    #menu h2 { font-size: clamp(12px, 2vw, 18px); letter-spacing: 0.5em; color: #5a544e; margin: 0 0 48px 0; font-weight: normal; }
+    #menu h2 {
+      font-size: clamp(11px, 1.6vw, 18px); letter-spacing: .38em; color: #b19782;
+      margin: 0 0 clamp(18px, 5vh, 46px); font-weight: normal; text-shadow: 0 1px 4px #000;
+    }
     #menu .play {
-      font-size: clamp(16px, 2.4vw, 24px); letter-spacing: 0.3em; color: #cfc8bf;
-      border: 1px solid #4a4440; padding: 16px 42px; background: rgba(20, 12, 12, 0.6);
+      max-width: 100%; font: inherit; font-size: clamp(16px, 2.4vw, 24px);
+      letter-spacing: .22em; color: #fff2df; cursor: pointer;
+      border: 1px solid #a88068; padding: 15px 34px; background: #180c0ae0;
       animation: pulse 2.4s infinite;
     }
-    #menu .hint { margin-top: 26px; font-size: 12px; color: #4d4844; letter-spacing: 0.15em; }
+    #menu .hint {
+      margin: 18px auto 0; font-size: 12px; line-height: 1.6; color: #d5c6b6;
+      letter-spacing: .055em; text-shadow: 0 1px 4px #000, 0 1px 2px #000;
+    }
+    #menu button { touch-action: manipulation; }
+    #menu button:focus-visible { outline: 2px solid #fff2df; outline-offset: 2px; }
     #version {
-      position: absolute; right: 10px; bottom: 8px; z-index: 11;
-      font-size: 11px; color: #3a3531; letter-spacing: 0.1em;
+      position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 11;
+      font-size: 11px; color: #988879; letter-spacing: 0.1em;
       font-family: 'Courier New', monospace; pointer-events: none;
     }
-    @keyframes pulse { 0%,100% { opacity: 0.65; } 50% { opacity: 1; } }
+    @keyframes pulse { 0%,100% { opacity: 0.85; } 50% { opacity: 1; } }
     @keyframes flicker {
       0%, 100% { opacity: 1; } 92% { opacity: 1; } 93% { opacity: 0.2; }
       94% { opacity: 0.9; } 95% { opacity: 0.3; } 96% { opacity: 1; }
@@ -61,12 +74,12 @@
     #loading {
       position: absolute; inset: 0; z-index: 20; background: #050304;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      color: #7d746a; font-family: 'Courier New', monospace;
+      color: #7d746a; font-family: 'Courier New', monospace; text-align: center; padding-inline: 12px;
       transition: opacity 0.8s ease;
     }
     #loading.done { opacity: 0; pointer-events: none; display: none; }
     #loading .load-title {
-      font-size: clamp(20px, 4vw, 40px); letter-spacing: 0.3em; color: #7d1f1f;
+      font-size: clamp(16px, 4vw, 40px); letter-spacing: 0.3em; color: #7d1f1f;
       text-shadow: 0 0 14px rgba(140, 20, 20, 0.5); margin-bottom: 28px;
     }
     #loading .load-bar {
@@ -75,26 +88,138 @@
     }
     #loading .load-fill {
       height: 100%; width: 0%; background: linear-gradient(90deg, #5a1616, #8c2a20);
-      transition: width 0.35s ease;
+      overflow: hidden; transition: width 0.35s ease;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #loading[aria-busy="true"] .load-fill::after {
+        content: ""; display: block; height: 100%;
+        background: linear-gradient(90deg, transparent 30%, #ffc39a80 50%, transparent 70%);
+        animation: loading-glint 1.5s linear infinite;
+      }
+      @keyframes loading-glint {
+        from { transform: translateX(-70%); }
+        to { transform: translateX(70%); }
+      }
     }
     #loading .load-msg { margin-top: 14px; font-size: 12px; letter-spacing: 0.2em; color: #575049; }
-    #menu .vol { margin-top: 18px; display: flex; gap: 14px; align-items: center; }
-    #menu .vbtn {
-      font-family: 'Courier New', monospace; font-size: 11px; letter-spacing: 0.15em;
-      color: #6f665c; background: rgba(20, 14, 12, 0.7); border: 1px solid #3a332e;
-      padding: 6px 12px; cursor: pointer;
+    #menu .settings {
+      display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: min(100%, 360px); gap: 7px;
     }
-    #menu .vbtn:hover { color: #b8b0a8; border-color: #5a524a; }
-    #menu .vlbl { font-size: 10px; letter-spacing: 0.25em; color: #4d4844; }
+    .settings .vol, .settings .video, #gpuToggle, #developerOptions { grid-column: 1 / -1; }
+    .settings .video { display: grid; grid-template-columns: 1fr 1fr; gap: inherit; }
+    .settings .vol { display: flex; align-items: center; justify-content: center; gap: 12px; }
+    .settings .vbtn {
+      font: inherit; font-size: 11px; letter-spacing: .08em; color: #d2c4b5;
+      background: #130e0dc9; border: 1px solid #67564c; padding: 6px 8px; cursor: pointer;
+    }
+    .settings .vol button { width: 44px; font-size: 18px; padding: 2px; }
+    .settings .vlbl { min-width: 9em; font-size: 12px; letter-spacing: .08em; color: #d2c4b5; }
+    #menu button:is(:active, :hover) { background: #3a211c; border-color: #b39776; }
+    #developerPanel {
+      box-sizing: border-box; width: min(420px, 88vw); max-height: 85vh;
+      color: #e2d4c6; background: #100c0b; border: 1px solid #67564c;
+      padding: 0 14px 12px; font-size: 13px; overscroll-behavior: contain;
+    }
+    #developerPanel::backdrop { background: #000b; }
+    #developerPanel header, #developerPanel > div {
+      display: grid; grid-template-columns: 1fr auto auto; gap: 8px;
+      align-items: center; margin-bottom: 6px;
+    }
+    #developerPanel header {
+      position: sticky; top: 0; background: #100c0b; padding-block: 10px;
+      grid-template-columns: 1fr auto; color: #d5ac94;
+    }
+    #developerPanel button {
+      font: inherit; color: inherit; background: #211512; border: 1px solid #67564c;
+      min-height: 36px; padding: 6px 8px; cursor: pointer;
+    }
+    #developerPanel button:disabled { opacity: .4; cursor: default; }
+    #pipelineToggle { width: 100%; }
+    #touchControls, #rotateNotice, .touchHint, .touch .desktopHint { display: none; }
+    .touch .touchHint { display: inline; }
+    .touch #hud { display: none !important; }
+    .touch #menu h1 { font-size: clamp(24px, 4.4vw, 48px); letter-spacing: .17em; }
+    .touch #menu h2 { font-size: clamp(11px, 1.4vw, 16px); letter-spacing: .2em; }
+    .touch #menu .play { font-size: 17px; padding: 13px 26px; }
+    .touch .settings .vbtn { min-height: clamp(36px, 10vh, 44px); }
+    @media (max-height: 500px) and (orientation: landscape),
+           (pointer: coarse) and (max-height: 600px) and (orientation: landscape) {
+      #menu:not(.hidden) { flex-direction: row; gap: 4vw; align-items: safe center; }
+      #menu .intro { width: 48%; }
+      #menu h1 { font-size: 3.25vw; letter-spacing: .12em; }
+      .touch #menu h1 { font-size: clamp(22px, 4.5vw, 46px); letter-spacing: .15em; }
+      #menu h2, .touch #menu h2 { font-size: clamp(10px, 1.4vw, 14px); letter-spacing: .1em; }
+      #menu .hint { max-width: 32em; font-size: 12px; letter-spacing: .015em; text-wrap: balance; }
+      #menu .settings { width: min(43%, 320px); }
+      #menu .play, .touch #menu .play { font-size: clamp(14px, 2vw, 18px); padding: 13px 14px; }
+      .settings .vbtn { letter-spacing: .025em; padding-inline: 4px; }
+      #menu .settings .vol { gap: 6px; }
+      #menu .settings .vlbl { min-width: 0; letter-spacing: .04em; }
+    }
+    @media (max-height: 330px) {
+      #menu .settings { gap: 4px; }
+      .touch .settings .vbtn { min-height: 34px; }
+      #menu .hint { margin-top: 10px; }
+      #menu h2 { margin-bottom: 14px; }
+      .touch #version { display: none; }
+    }
+    .touch #fps { top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
+    @media (orientation: portrait) {
+      .touch #rotateNotice {
+        display: grid; position: fixed; inset: 0; z-index: 21; place-content: center; text-align: center;
+        background: #0d0807; color: #cfc8bf; padding: 32px; line-height: 1.6;
+      }
+      #rotateNotice::before {
+        content: ""; width: 46px; height: 24px; margin: 0 auto 24px;
+        border: 2px solid #b39776; border-right-width: 6px; border-radius: 5px;
+      }
+    }
+    @media (orientation: landscape) {
+      .touch #menu.hidden ~ #touchControls {
+        display: block; position: fixed; inset: 0; z-index: 6; pointer-events: none;
+        user-select: none; color: #ded4c2;
+      }
+      #touchPause {
+        pointer-events: auto; touch-action: manipulation; position: absolute;
+        left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top));
+        width: 44px; height: 44px; color: inherit; background: #0d080759;
+        border: 1px solid #ded4c24d; border-radius: 50%;
+      }
+      #touchPause::before {
+        content: ""; display: block; margin: auto; height: 14px; width: 6px;
+        border-inline: 3px solid currentColor;
+      }
+      #moveStick {
+        --size: clamp(84px, 28vmin, 132px);
+        position: absolute; width: var(--size); height: var(--size); box-sizing: border-box;
+        left: calc(env(safe-area-inset-left) + 6vw); bottom: calc(env(safe-area-inset-bottom) + 9vh);
+        border-radius: 50%; border: 1px solid #ded4c275; background: #0d080733;
+      }
+      #moveThumb {
+        position: absolute; inset: 32%; background: #ded4c254;
+        border: 1px solid #ded4c299; border-radius: 50%;
+      }
+    }
   </style>
 </head>
 <body>
   <canvas id="renderCanvas"></canvas>
   <div id="menu">
-    <h1>HOSPÍCIO SÃO JUDAS</h1>
-    <h2>ARQUIVOS DO SUBSOLO &mdash; 1974</h2>
-    <div class="play">CLIQUE PARA JOGAR</div>
-    <div class="hint">WASD mover &nbsp;&middot;&nbsp; SHIFT correr &nbsp;&middot;&nbsp; F lanterna &nbsp;&middot;&nbsp; ESC pausar &nbsp;&middot;&nbsp; Gore no menu</div>
+    <div class="intro">
+      <h1>HOSPÍCIO SÃO&nbsp;JUDAS</h1>
+      <h2>ARQUIVOS DO SUBSOLO &mdash; 1974</h2>
+      <button type="button" class="play"><span class="desktopHint">CLIQUE</span><span class="touchHint">TOQUE</span> PARA JOGAR</button>
+      <div class="hint">
+        <span class="desktopHint">WASD mover · SHIFT correr · F lanterna · ESC pausar<br>Xbox · Esquerdo para andar e direito para olhar</span>
+        <span class="touchHint">Analógico esquerdo para andar<br>Arraste à direita para olhar</span>
+      </div>
+    </div>
+  </div>
+  <div id="rotateNotice" role="status">Gire o celular para jogar na horizontal.</div>
+  <div id="touchControls">
+    <button type="button" id="touchPause" aria-label="Pausar jogo"></button>
+    <div id="moveStick" aria-hidden="true"><div id="moveThumb"></div></div>
   </div>
   <div id="hud">WASD MOVER &nbsp;|&nbsp; SHIFT CORRER &nbsp;|&nbsp; <span id="fHint" class="fkey">F LANTERNA</span></div>
   <div id="fps"></div>

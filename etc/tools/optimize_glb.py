@@ -29,6 +29,7 @@ DEFAULT_SOURCE = ROOT / "assets" / "models"
 DEFAULT_OUTPUT = ROOT / "build" / "optimized-glb" / "assets" / "models"
 REPORT = ROOT / "build" / "optimized-glb" / "optimization-report.json"
 CLI_VERSION = "4.2.1"
+DEFAULT_PRESET = "balanced"
 
 PRESETS = {
     # simplify_ratio means the target vertex ratio passed to glTF Transform.
@@ -261,11 +262,75 @@ def process(source: Path, destination: Path, options: dict) -> dict:
         return item
 
 
+def save_report(preset: str, options: dict, models: list[dict]) -> None:
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    data = {"preset": preset, "options": options, "models": models}
+    temporary = REPORT.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temporary.replace(REPORT)
+
+
+def read_cache() -> tuple[str, dict, dict[str, dict]]:
+    """Preserve the settings of a previous manual optimization on partial rebuilds."""
+    if REPORT.is_file():
+        try:
+            data = json.loads(REPORT.read_text(encoding="utf-8"))
+            preset = data["preset"]
+            options = data["options"]
+            if preset not in PRESETS or not isinstance(options, dict) or options.keys() != PRESETS[preset].keys():
+                raise ValueError("perfil desconhecido")
+            validate_options(options)
+            models = {item["source"]: item for item in data["models"]}
+            return preset, options, models
+        except (ValueError, KeyError, TypeError, OverflowError):
+            print("Relatorio de GLBs invalido. Reconstruindo o cache.", flush=True)
+    return DEFAULT_PRESET, PRESETS[DEFAULT_PRESET].copy(), {}
+
+
+def validate_options(options: dict) -> None:
+    if (not isinstance(options["texture_size"], int) or options["texture_size"] < 64
+            or not isinstance(options["jpeg_quality"], int) or not 1 <= options["jpeg_quality"] <= 100):
+        raise ValueError("texture-size deve ser >= 64 e jpeg-quality entre 1 e 100")
+    ratio, error = options["simplify_ratio"], options["simplify_error"]
+    if not math.isfinite(ratio) or not math.isfinite(error) or not 0 <= ratio <= 1 or error < 0:
+        raise ValueError("simplify-ratio deve ficar entre 0 e 1 e simplify-error deve ser finito e >= 0")
+
+
+def ensure_web_models(files: list[str]) -> dict[str, Path]:
+    """Use only official GLBs from the validated asset map, never a directory scan."""
+    paths = {name: REPORT.parent / name for name in files
+             if name.startswith("assets/models/") and name.lower().endswith(".glb")}
+    if not paths:
+        return {}
+    preset, options, models = read_cache()
+    pending = []
+    for name, destination in paths.items():
+        source = ROOT / name
+        if not destination.resolve().is_relative_to(REPORT.parent.resolve()) or destination.resolve() == source.resolve():
+            raise RuntimeError(f"destino de otimizacao invalido: {destination}")
+        entry = models.get(name, {})
+        if (not destination.is_file() or entry.get("source_sha256") != sha256(source)
+                or entry.get("optimized_sha256") != sha256(destination)):
+            pending.append(name)
+
+    print(f"GLBs para itch.io: {len(paths) - len(pending)} atuais, {len(pending)} a otimizar ({preset})", flush=True)
+    for index, name in enumerate(pending, 1):
+        print(f"[{index}/{len(pending)}] Otimizando {name}", flush=True)
+        source, destination = ROOT / name, paths[name]
+        entry = process(source, destination, options)
+        if entry["source_sha256"] != sha256(source) or entry["optimized_sha256"] != sha256(destination):
+            raise RuntimeError(f"falha ao verificar GLB otimizado: {name}")
+        models[name] = entry
+        # A retry after a failed conversion can reuse completed models.
+        save_report(preset, options, list(models.values()))
+    return paths
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models-dir", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--preset", choices=PRESETS, default="balanced")
+    parser.add_argument("--preset", choices=PRESETS, default=DEFAULT_PRESET)
     parser.add_argument("--texture-size", type=int)
     parser.add_argument("--simplify-ratio", type=float, help="Vertices a manter (0 desativa, 0.5 mantem aproximadamente metade).")
     parser.add_argument("--simplify-error", type=float)
@@ -281,10 +346,10 @@ def main() -> int:
         args.models_dir = ROOT / args.models_dir
     if not args.output_dir.is_absolute():
         args.output_dir = ROOT / args.output_dir
-    if options["texture_size"] < 64 or not 1 <= options["jpeg_quality"] <= 100:
-        parser.error("texture-size deve ser >= 64 e jpeg-quality entre 1 e 100")
-    if not 0 <= options["simplify_ratio"] <= 1 or options["simplify_error"] < 0:
-        parser.error("simplify-ratio precisa ficar entre 0 e 1; simplify-error nao pode ser negativo")
+    try:
+        validate_options(options)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not args.models_dir.is_dir():
         parser.error(f"pasta de modelos nao encontrada: {args.models_dir}")
     source_root = args.models_dir.resolve()
@@ -295,8 +360,6 @@ def main() -> int:
         common = None
     if common in (source_root, output_root):
         parser.error("output-dir e models-dir nao podem se sobrepor; os originais devem ficar intactos")
-    if not math.isfinite(options["simplify_ratio"]) or not math.isfinite(options["simplify_error"]):
-        parser.error("simplify-ratio e simplify-error precisam ser numeros finitos")
     files = sorted(args.models_dir.glob("*.glb"))
     if args.files:
         wanted = {Path(name).name.lower() for name in args.files}
@@ -314,8 +377,7 @@ def main() -> int:
         destination = args.output_dir / source.name
         print(f"\n[{len(results) + 1}/{len(files)}] {source.name}", flush=True)
         results.append(process(source, destination, options))
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps({"preset": args.preset, "options": options, "models": results}, indent=2), encoding="utf-8")
+    save_report(args.preset, options, results)
     original = sum(item["source_bytes"] for item in results)
     optimized = sum(item["optimized_bytes"] for item in results)
     before_tris = sum(item["source_triangles"] for item in results)

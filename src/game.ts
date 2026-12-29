@@ -6,6 +6,8 @@ import {
 } from '@babylonjs/core';
 import { buildWorld, cullStaticWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
+import { PlayerControls } from './controls';
+import { setupDeveloperOptions } from './developerOptions';
 import { LightDirector, lightBudget } from './lightDirector';
 import { optimizeLighting, cullShadowCasters, cacheFlashlightShadows } from './rendering';
 import { createWebGpuPipeline } from './postProcessing';
@@ -39,6 +41,7 @@ export class Game {
   private dripPS!: ParticleSystem;
   private clock = 0;
   private keys = new Set<string>();
+  private controls!: PlayerControls;
   private readonly forward = Vector3.Zero();
   private readonly right = Vector3.Zero();
   private readonly movement = Vector3.Zero();
@@ -178,6 +181,7 @@ export class Game {
       this.loadingBar = this.loadingEl.querySelector<HTMLElement>('.load-fill');
       this.elMsg = this.loadingEl.querySelector<HTMLElement>('.load-msg');
     }
+    this.loadingEl.setAttribute('aria-busy', String(frac < 1));
     if (this.loadingBar) this.loadingBar.style.width = Math.round(frac * 100) + '%';
     if (this.elMsg) this.elMsg.textContent = msg;
   }
@@ -400,6 +404,10 @@ export class Game {
 
     // --- camera em primeira pessoa ------------------------------------------
     const cam = new UniversalCamera('cam', new Vector3(0, 1.62, 1.5), scene);
+    // O Babylon já inclui toque e gamepad na UniversalCamera. Usar apenas
+    // o mouse nativo evita aplicar o mesmo movimento duas vezes.
+    cam.inputs.clear();
+    cam.inputs.addMouse(false);
     cam.setTarget(new Vector3(0, 1.55, 20));
     cam.minZ = 0.05;
     cam.fov = 1.15;
@@ -415,8 +423,6 @@ export class Game {
     cam.ellipsoid = new Vector3(0.2, 0.6, 0.2);
     cam.ellipsoidOffset = new Vector3(0, -0.6, 0);
     cam.attachControl(this.canvas, true);
-    // remove inputs de teclado padrao; controlamos no nosso loop
-    cam.inputs.removeByType('FreeCameraKeyboardMoveInput');
     scene.activeCamera = cam;
     this.camera = cam;
 
@@ -493,25 +499,30 @@ export class Game {
   }
 
   private bindInput(): void {
+    this.controls = new PlayerControls(this.canvas, this.menuEl, () => this.pause());
+    this.scene.onDisposeObservable.addOnce(() => this.controls.dispose());
     // versao no canto do menu (injetada pelo vite via __APP_VERSION__)
     const verEl = document.getElementById('version');
     if (verEl) {
       try { verEl.textContent = 'v' + __APP_VERSION__; } catch { verEl.textContent = ''; }
     }
     const kd = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && !document.pointerLockElement) return this.pause();
       this.keys.add(e.code);
       if (e.code === 'KeyF') this.toggleFlashlight();
-      // Teclas de DIAGNOSTICO: so em dev (npm run dev). Nao ficam na release.
-      if (import.meta.env.DEV) {
-        if (e.code === 'KeyP') this.togglePipeline();
-        if (e.code === 'Digit0') this.toggleAudioTestPanel();
-      }
     };
     const ku = (e: KeyboardEvent) => this.keys.delete(e.code);
     window.addEventListener('keydown', kd);
     window.addEventListener('keyup', ku);
+    window.addEventListener('blur', () => this.resetMotion());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.resetMotion();
+    });
 
-    this.menuEl.addEventListener('click', () => this.begin());
+    this.menuEl.addEventListener('click', event => {
+      const target = event.target as HTMLElement;
+      if (target.closest('.play') || (!this.controls.touch && !target.closest('.settings'))) this.begin();
+    });
     // Em pointer lock a câmera recebe movimento relativo sem arrastar.
     // Tentar capturar o mesmo ponteiro no clique gera InvalidStateError no Firefox.
     const mouse = this.camera.inputs.attached.mouse as { buttons?: number[] } | undefined;
@@ -524,14 +535,7 @@ export class Game {
         // lock concedido: esconde o menu (ja escondido no clique, mas garante)
         this.menuEl.classList.add('hidden');
         this.audio.setPaused(false);
-      } else if (this.started) {
-        // lock perdido (ESC ou negacao apos o jogo comecar): pausa e mostra
-        // o menu de novo. So age se o jogo ja tinha comecado.
-        this.engine.stopRenderLoop(this.renderFrame);
-        this.keys.clear();
-        this.menuEl.classList.remove('hidden');
-        this.audio.setPaused(true);
-      }
+      } else this.pause();
     });
     this.setupVolumeControl();
   }
@@ -543,17 +547,22 @@ export class Game {
       `linear-gradient(rgba(5,3,4,0.55), rgba(0,0,0,0.85)), url("${assetUrl(art)}") center/cover no-repeat`;
   }
 
-  /** Controles de volume no menu (M muda mudo/normal; botao +/- ajusta). */
+  /** Mantém os ajustes agrupados ao lado do título em telas baixas. */
   private setupVolumeControl(): void {
-    const hint = this.menuEl.querySelector<HTMLElement>('.hint');
-    if (!hint) return;
+    const settings = document.createElement('div');
+    settings.className = 'settings';
+    this.menuEl.append(settings);
     const wrap = document.createElement('div');
     wrap.className = 'vol';
     wrap.innerHTML =
-      '<button class="vbtn" data-d="-0.1">VOLUME -</button>' +
-      '<span class="vlbl">VOLUME</span>' +
-      '<button class="vbtn" data-d="0.1">VOLUME +</button>';
-    hint.after(wrap);
+      '<button class="vbtn" data-d="-0.1" aria-label="Diminuir volume">−</button>' +
+      '<span class="vlbl" aria-live="polite"></span>' +
+      '<button class="vbtn" data-d="0.1" aria-label="Aumentar volume">+</button>';
+    const volume = wrap.querySelector<HTMLElement>('.vlbl')!;
+    const showVolume = (level: number) => { volume.textContent = `VOLUME  ${Math.round(level * 100)}%`; };
+    showVolume(this.audio.currentVolume());
+    this.audio.onVolumeChange(showVolume);
+    settings.append(wrap);
     wrap.addEventListener('click', e => {
       e.stopPropagation(); // nao inicia o jogo
       const btn = (e.target as HTMLElement).closest<HTMLElement>('.vbtn');
@@ -562,10 +571,14 @@ export class Game {
       this.audio.setVolume(this.audio.currentVolume() + d);
     });
     this.setupFpsToggle(wrap);
-    this.setupGoreToggle(wrap);
     this.setupGpuToggle(wrap);
-    this.setupAudioTestButton(wrap);
     this.setupLogLevelToggle(wrap);
+    this.setupGoreToggle(wrap);
+    if (import.meta.env.DEV) {
+      const dispose = setupDeveloperOptions(settings, this.audio, () => this.pause(),
+        () => this.pipelineEnabled, () => this.togglePipeline());
+      this.scene.onDisposeObservable.addOnce(dispose);
+    }
   }
 
   private setupGpuToggle(anchor: HTMLElement): void {
@@ -599,109 +612,6 @@ export class Game {
       if (!window.gpuSettings) location.reload();
     });
     anchor.after(btn);
-  }
-
-  /**
-   * Botao de teste de audio (so em DEV): abre um PAINEL com a lista de sons;
-   * cada som tem botoes "ORIGINAL" (mp3 gerado) e "FALLBACK" (sintetizado),
-   * e so toca o que o usuario clicou. No jogo tambem funciona a tecla 0.
-   */
-  private setupAudioTestButton(anchor: HTMLElement): void {
-    if (!import.meta.env.DEV) return;
-    const btn = document.createElement('button');
-    btn.className = 'vbtn';
-    btn.id = 'audioTest';
-    btn.textContent = 'TESTAR SONS';
-    btn.addEventListener('click', e => {
-      e.stopPropagation(); // nao inicia o jogo
-      this.toggleAudioTestPanel();
-    });
-    anchor.after(btn);
-  }
-
-  /** Painel de teste de sons: lista os sons e permite testar cada um. */
-  private audioPanel: HTMLElement | null = null;
-
-  private toggleAudioTestPanel(): void {
-    if (this.audioPanel) {
-      this.audioPanel.remove();
-      this.audioPanel = null;
-      return;
-    }
-    const panel = document.createElement('div');
-    panel.id = 'audioTestPanel';
-    panel.style.cssText =
-      'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);' +
-      'z-index:30;background:rgba(10,7,6,0.95);border:1px solid #3a332e;' +
-      'padding:16px 20px;color:#b8b0a8;font-family:"Courier New",monospace;' +
-      'font-size:12px;min-width:360px;';
-    const title = document.createElement('div');
-    title.textContent = 'TESTE DE SONS (clique para tocar)';
-    title.style.cssText = 'letter-spacing:0.2em;margin-bottom:10px;color:#7d746a;';
-    panel.appendChild(title);
-
-    // sons: id interno -> rotulo; ORIGINAL = mp3 gerado, FALLBACK = sintetico
-    const sons: Array<[string, string]> = [
-      ['door', 'PORTA (rangido)'],
-      ['drip', 'GOTEJAMENTO'],
-      ['hum', 'ZUMBIDO FLUORESCENTE'],
-      ['steps', 'PASSOS'],
-      ['breath', 'RESPIRACAO'],
-      ['wind', 'VENTO'],
-      ['metal', 'METAL (batida)'],
-      ['music', 'TRILHA (loop)'],
-    ];
-    const loaded = new Set(this.audio.loadedSfxIds());
-    for (const [id, label] of sons) {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:8px;align-items:center;margin:6px 0;';
-      const lbl = document.createElement('span');
-      lbl.textContent = label;
-      lbl.style.cssText = 'flex:1;letter-spacing:0.1em;';
-      row.appendChild(lbl);
-      // ORIGINAL: mp3 gerado (se carregou)
-      const hasOrig = id === 'music' ? this.audio.hasMusicBuffer() : loaded.has(id);
-      const orig = document.createElement('button');
-      orig.className = 'vbtn';
-      orig.textContent = hasOrig ? 'ORIGINAL' : 'ORIGINAL (sem mp3)';
-      orig.disabled = !hasOrig;
-      orig.style.opacity = hasOrig ? '1' : '0.4';
-      orig.addEventListener('click', e => {
-        e.stopPropagation();
-        this.playTestSound(id, 'original');
-      });
-      row.appendChild(orig);
-      // FALLBACK: sintetizado (se existir sintese para aquele som)
-      const hasFb = this.audio.hasFallback(id);
-      const fb = document.createElement('button');
-      fb.className = 'vbtn';
-      fb.textContent = hasFb ? 'FALLBACK' : 'FALLBACK (n/a)';
-      fb.disabled = !hasFb;
-      fb.style.opacity = hasFb ? '1' : '0.4';
-      fb.addEventListener('click', e => {
-        e.stopPropagation();
-        this.playTestSound(id, 'fallback');
-      });
-      row.appendChild(fb);
-      panel.appendChild(row);
-    }
-    const close = document.createElement('button');
-    close.className = 'vbtn';
-    close.textContent = 'FECHAR';
-    close.style.marginTop = '10px';
-    close.addEventListener('click', e => {
-      e.stopPropagation();
-      this.toggleAudioTestPanel();
-    });
-    panel.appendChild(close);
-    document.body.appendChild(panel);
-    this.audioPanel = panel;
-  }
-
-  /** Toca um som especifico (original ou fallback) e loga. */
-  private playTestSound(id: string, kind: 'original' | 'fallback'): void {
-    logInfo(`teste de som: ${id} (${kind})`);
-    this.audio.playTestSound(id, kind);
   }
 
   /** Botao LOG LEVEL: alterna DEBUG <-> INFO em qualquer perfil (persistido). */
@@ -746,7 +656,7 @@ export class Game {
 
   private setupFpsToggle(anchor: HTMLElement): void {
     const row = document.createElement('div');
-    row.className = 'vol';
+    row.className = 'video';
     const btn = document.createElement('button');
     btn.className = 'vbtn';
     btn.id = 'fpsToggle';
@@ -776,7 +686,23 @@ export class Game {
     anchor.after(row);
   }
 
+  private resetMotion(): void {
+    this.keys.clear();
+    this.controls.resetTouch();
+    this.camera.cameraDirection.setAll(0);
+    this.camera.cameraRotation.setAll(0);
+  }
+
+  private pause(): void {
+    if (!this.started || !this.menuEl.classList.contains('hidden')) return;
+    this.engine.stopRenderLoop(this.renderFrame);
+    this.resetMotion();
+    this.menuEl.classList.remove('hidden');
+    this.audio.setPaused(true);
+  }
+
   private begin(): void {
+    if (this.controls.portrait) return;
     this.audio.start();
     this.hudEl.style.display = 'block';
     // lanterna comeca desligada: destaca o F ate o jogador ligar
@@ -795,7 +721,7 @@ export class Game {
     // best-effort: se falhar, o jogador ainda ve a cena e pode clicar de novo.
     this.menuEl.classList.add('hidden');
     this.audio.setPaused(false);
-    this.tryPointerLock();
+    if (!this.controls.touch) this.tryPointerLock();
   }
 
   /** Pede pointer lock de forma robusta (Firefox/Chrome/EXE). */
@@ -910,7 +836,14 @@ export class Game {
 
     const cam = this.camera;
 
-    // --- movimento WASD + corrida ------------------------------------------------
+    // O Babylon mantém parte da rotação para o próximo quadro. Compensar
+    // essa inércia preserva o ângulo total do arrasto e a velocidade do stick.
+    const input = this.controls;
+    input.sample(dt);
+    cam.cameraRotation.y += input.yaw * (1 - cam.inertia);
+    cam.cameraRotation.x += input.pitch * (1 - cam.inertia);
+
+    // --- movimento horizontal com colisões ---------------------------------------
     const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     cam.speed = sprint ? 0.1 : 0.045;
     const fwd = this.forward;
@@ -921,17 +854,17 @@ export class Game {
     cam.getDirectionToRef(Vector3.RightReadOnly, right);
     right.y = 0;
     right.normalize();
-    const move = this.movement.setAll(0);
-    if (this.keys.has('KeyW')) move.addInPlace(fwd);
-    if (this.keys.has('KeyS')) move.subtractInPlace(fwd);
-    if (this.keys.has('KeyD')) move.addInPlace(right);
-    if (this.keys.has('KeyA')) move.subtractInPlace(right);
+    const x = input.moveX + Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'));
+    const z = -input.moveY + Number(this.keys.has('KeyW')) - Number(this.keys.has('KeyS'));
+    const move = this.movement.copyFrom(fwd).scaleInPlace(z);
+    right.scaleAndAddToRef(x, move);
     if (move.lengthSquared() > 0) {
-      move.normalize().scaleInPlace(cam.speed * dt * 60);
+      // Preservar deslocamentos parciais e limitar diagonais e entradas somadas.
+      move.scaleInPlace(cam.speed * dt * 60 / Math.max(1, move.length()));
       cam.cameraDirection.addInPlace(move);
     }
     // leve balancear de camera ao andar
-    if (move.lengthSquared() > 0 && document.pointerLockElement === this.canvas) {
+    if (move.lengthSquared() > 0) {
       const bob = Math.sin(this.clock * (sprint ? 13 : 8)) * (sprint ? 0.02 : 0.012);
       cam.position.y = 1.62 + bob;
       // passos sincronizados com o balancear (uma etapa por ciclo de bob)
