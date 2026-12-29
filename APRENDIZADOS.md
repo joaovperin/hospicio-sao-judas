@@ -29,9 +29,16 @@ Cada registro deve ligar o sintoma à evidência, à mudança e ao teste de regr
 
 Os dados de GPU, o teste de imagem e os limites da iluminação pré-calculada estão em [DESEMPENHO.md](DESEMPENHO.md).
 
+## Validação das otimizações
+
+- Verificar a GPU em uso antes de confiar na preferência do sistema. Registrar carga concorrente, distinguir o tempo medido pela GPU, a vazão da engine em lote e os quadros apresentados. Repetir o pior trecho com rotação. Na entrada, os modelos distantes tiveram pouco efeito. Na enfermaria, alterar apenas a ordem das faces foi decisivo para se aproximar de 120 quadros/s em lote a 720p.
+- Experimentar o cache de vértices antes de reduzir a qualidade. Contar faces por primitiva, preservar transparências, validar a permutação e comparar os trios de índices antes e depois. A versão próxima continua com as mesmas faces. O pacote cresce cerca de dois bytes por triângulo elegível antes da compressão.
+- Conferir o custo do mapa de sombra parado e em movimento. A sombra da lanterna depende da transformação da câmera e dos objetos, enquanto o piscar das lâmpadas altera apenas a iluminação. Invalidar o cache ao mudar projeção ou habilitar a lanterna e abandonar o reuso se os objetos passarem a se mover.
+- Reavaliar as variantes WGSL ao mudar a versão do Babylon. Comparar a cena com o shader original, principalmente em metal, refletância colorida, normal maps, iluminação rasante e névoa. O registro da quarta rodada em [DESEMPENHO.md](DESEMPENHO.md) contém as medições e os testes de imagem.
+
 ## Empacotamento e biblioteca de logs
 
-- A release [GudangJS 1.2.2](https://github.com/joaovperin/gudang/releases/tag/1.2.2) separa a entrada web dos appenders de arquivo. O pacote público da release está fixado pelo lockfile. A publicação no registro npm depende de autenticação. O CI da biblioteca passou no Node 16, 18 e 20 e os 97 testes passaram. O build do jogo com Vite 5.4.21 deixou de resolver `fs` e `path` para o navegador.
+- A release [GudangJS 1.2.2](https://github.com/joaovperin/gudang/releases/tag/1.2.2) separa a entrada web dos appenders de arquivo. Com a publicação da [versão 1.2.3 no npm](https://www.npmjs.com/package/gudangjs/v/1.2.3), o projeto passou a usar essa versão exata do registro com integridade no lockfile. O CI da biblioteca passou no Node 16, 18 e 20 e os 97 testes passaram. O build do jogo com Vite 5.4.21 deixou de resolver `fs` e `path` para o navegador.
 - O executável antigo incluía o conteúdo de stage dentro do ASAR e novamente ao lado dele. O ASAR passou de 235.040.075 para 8.565 bytes e contém os dois scripts do Electron e o manifesto. Somente o Vite precisa empacotar as bibliotecas do navegador. O ícone próprio e os metadados ficam no projeto.
 - O empacotamento isolado levou 134,4 s antes e 16,0 s depois da deduplicação, com compressão 3 e sem recompilar dependências nativas. O portable caiu de aproximadamente 426 para 280,1 MiB. Na repetição com cache verificado, o builder levou 14,3 s mais cerca de 2 s de preparação do Electron. O cache evitou as tentativas de rename com EPERM. Em máquinas sem cache validado vale o fluxo padrão do builder. Os tempos variam com disco, cache e carga do computador.
 - O comando completo passou em 41 s na última execução. A compilação web é compartilhada. O Vite separa shaders, engine e materiais com suas dependências estáticas para evitar ciclos. Os testes usam o armazenamento isolado do happy-dom. O Windows continua sem certificado de assinatura.

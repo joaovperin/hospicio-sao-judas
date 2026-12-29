@@ -1,4 +1,4 @@
-import { AbstractMesh, Frustum, HemisphericLight, Mesh, PBRMaterial, Scene, ShaderLanguage,
+import { AbstractMesh, Camera, Frustum, HemisphericLight, Mesh, PBRMaterial, RenderTargetTexture, Scene, ShaderLanguage,
   ShaderStore, ShadowGenerator, Vector3, VertexBuffer } from '@babylonjs/core';
 import { pbrPixelShaderWGSL } from '@babylonjs/core/ShadersWGSL/pbr.fragment';
 import { pbrVertexShaderWGSL } from '@babylonjs/core/ShadersWGSL/pbr.vertex';
@@ -26,6 +26,14 @@ export function bakeAmbient(mesh: Mesh, hemi: HemisphericLight): Float32Array {
   return result;
 }
 
+/** A variante escalar pressupõe normal de face e refletância sem tintura. */
+export function canBakeDielectric(mat: PBRMaterial): boolean {
+  return mat.brdf.useSmithVisibilityHeightCorrelated && mat.metallic === 0 && !mat.metallicTexture && !mat.bumpTexture &&
+    !mat.metallicReflectanceTexture && !mat.reflectanceTexture && !mat.enableSpecularAntiAliasing &&
+    mat.metallicReflectanceColor.equalsFloats(1, 1, 1) && !mat.clearCoat.isEnabled &&
+    !mat.iridescence.isEnabled && !mat.anisotropy.isEnabled && !mat.detailMap.isEnabled;
+}
+
 // Preserva o BRDF do Babylon. As lâmpadas usam atenuação linear até
 // o alcance e contribuição nula depois dele. O descarte vem antes dos
 // cálculos de reflexão, sem mudar a quantidade de slots do shader.
@@ -40,7 +48,8 @@ if (any(light{X}.vLightDiffuse.rgb != vec3f(0.0)) && dot(normalW, delta{X}) > 0.
     dot(delta{X}, delta{X}) < light{X}.vLightFalloff.x * light{X}.vLightFalloff.x) {
 #elif defined(SPOTLIGHT{X}) && defined(LIGHT_FALLOFF_STANDARD{X})
 let ray{X} = fragmentInputs.vPositionW - light{X}.vLightData.xyz;
-if (any(light{X}.vLightDiffuse.rgb != vec3f(0.0)) &&
+if (any(light{X}.vLightDiffuse.rgb != vec3f(0.0)) && dot(normalW, ray{X}) < 0.0 &&
+    dot(ray{X}, ray{X}) < light{X}.vLightFalloff.x * light{X}.vLightFalloff.x &&
     dot(ray{X}, light{X}.vLightDirection.xyz) >= length(ray{X}) * light{X}.vLightDirection.w) {
 #else
 {
@@ -52,6 +61,18 @@ ${lightFragmentWGSL.shader}
   ShaderStore.ShadersStoreWGSL.hospitalPbrPixelShader = pbrPixelShaderWGSL.shader.replace(
     include, '#include<hospitalLight>[0..maxSimultaneousLights]',
   );
+  // Cena com EXP2 fixo. Em PBR o Babylon eleva a transmitância a 2,2.
+  // Combinar os expoentes elimina a raiz da distância e duas potências.
+  if (scene.fogMode === Scene.FOGMODE_EXP2 && !scene.getEngine().useExactSrgbConversions) {
+    ShaderStore.ShadersStoreWGSL.hospitalPbrPixelShader =
+      ShaderStore.ShadersStoreWGSL.hospitalPbrPixelShader.replace('#include<fogFragment>(color,finalColor)', `
+#ifdef FOG
+let fogDensity = uniforms.vFogInfos.w;
+let fog = exp(-dot(fragmentInputs.vFogDistance,fragmentInputs.vFogDistance) * (fogDensity * fogDensity * LinearEncodePowerApprox));
+finalColor = vec4f(mix(uniforms.vFogColor,finalColor.rgb,fog), finalColor.a);
+#endif
+`);
+  }
   for (const mat of scene.materials) {
     if (mat instanceof PBRMaterial && mat.shaderLanguage === ShaderLanguage.WGSL) {
       mat.customShaderNameResolve = () => 'hospitalPbr';
@@ -64,8 +85,17 @@ ${lightFragmentWGSL.shader}
       !pbrVertexShaderWGSL.shader.includes('#define CUSTOM_VERTEX_MAIN_END') ||
       !pbrPixelShaderWGSL.shader.includes('#define CUSTOM_FRAGMENT_DEFINITIONS')) return;
   const shaders = ShaderStore.ShadersStoreWGSL;
+  // Para dielétricos neutros, F0 e F90 são iguais nos três canais.
+  // A cor da luz entra depois do cálculo escalar de Fresnel, GGX e Smith.
+  const specular = 'computeSpecularLighting(preInfo,normalW,clearcoatOut.specularEnvironmentR0,specularEnvironmentR90,AARoughnessFactors.x,diffuse{X}.rgb)';
   ShaderStore.IncludesShadersStoreWGSL.hospitalBakedLight =
-    ShaderStore.IncludesShadersStoreWGSL.hospitalLight.replace(ambient, 'fragmentInputs.vBakedAmbient');
+    ShaderStore.IncludesShadersStoreWGSL.hospitalLight
+    .replace(ambient, 'fragmentInputs.vBakedAmbient')
+    .replace(specular, `diffuse{X}.rgb * (
+      fresnelSchlickGGX(preInfo.VdotH,clearcoatOut.specularEnvironmentR0.r,specularEnvironmentR90.r) *
+      normalDistributionFunction_TrowbridgeReitzGGX(saturateEps(dot(normalW,preInfo.H)),convertRoughnessToAverageSlope(preInfo.roughness)) *
+      smithVisibility_GGXCorrelated(preInfo.NdotL,preInfo.NdotV,convertRoughnessToAverageSlope(preInfo.roughness)) *
+      preInfo.attenuation * preInfo.NdotL)`);
   shaders.hospitalBakedVertexShader = pbrVertexShaderWGSL.shader
     .replace('#define CUSTOM_VERTEX_DEFINITIONS', 'attribute bakedAmbient: vec3f;\nvarying vBakedAmbient: vec3f;')
     .replace('#define CUSTOM_VERTEX_MAIN_END', 'vertexOutputs.vBakedAmbient = vertexInputs.bakedAmbient;');
@@ -73,7 +103,7 @@ ${lightFragmentWGSL.shader}
     .replace('#define CUSTOM_FRAGMENT_DEFINITIONS', 'varying vBakedAmbient: vec3f;')
     .replace('#include<hospitalLight>', '#include<hospitalBakedLight>');
   for (const mat of [mats.tileUpper, mats.wallLower, mats.floor, mats.ceiling, mats.concrete]) {
-    if (mat.bumpTexture || mat.shaderLanguage !== ShaderLanguage.WGSL) continue;
+    if (mat.shaderLanguage !== ShaderLanguage.WGSL || !canBakeDielectric(mat)) continue;
     const surfaces = scene.meshes.filter(m => m.material === mat);
     if (!surfaces.every((m): m is Mesh => m instanceof Mesh && !m.skeleton &&
         !m.morphTargetManager && m.isVerticesDataPresent(VertexBuffer.NormalKind))) continue;
@@ -106,4 +136,34 @@ export function cullShadowCasters(shadows: ShadowGenerator): void {
     }
     return visible;
   };
+}
+
+/** A lanterna é fixa em relação à câmera. Depois do aquecimento, reusar
+ * profundidade e blur somente enquanto a cena de sombras for estática. */
+export function cacheFlashlightShadows(shadows: ShadowGenerator, camera: Camera): void {
+  const map = shadows.getShadowMap();
+  if (!map) return;
+  const scene = camera.getScene();
+  const light = shadows.getLight();
+  const casters = map.renderList?.slice() ?? [];
+  const view = camera.getViewMatrix().clone();
+  const projection = camera.getProjectionMatrix().clone();
+  map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+  const observer = scene.onBeforeRenderTargetsRenderObservable.add(() => {
+    if (!light.intensity) return;
+    const list = map.renderList;
+    if (scene.activeCamera !== camera || light.parent !== camera || !list || list.length !== casters.length ||
+        casters.some((m, i) => m !== list[i] || !m.isWorldMatrixFrozen || m.skeleton || m.morphTargetManager ||
+          m.hasInstances || m.hasThinInstances || !m.isEnabled() || !m.isVisible || m.visibility !== 1)) {
+      map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONEVERYFRAME;
+      scene.onBeforeRenderTargetsRenderObservable.remove(observer);
+      return;
+    }
+    const currentView = camera.getViewMatrix();
+    const currentProjection = camera.getProjectionMatrix();
+    if (view.equals(currentView) && projection.equals(currentProjection)) return;
+    view.copyFrom(currentView);
+    projection.copyFrom(currentProjection);
+    map.resetRefreshCounter();
+  });
 }

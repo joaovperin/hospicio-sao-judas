@@ -9,10 +9,27 @@ export async function registerDetail(source: Geometry, bytes: Uint8Array<ArrayBu
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const signature = new Uint8Array(data, 0, 32);
   const [vertices, solid, first, second] = new Uint32Array(data, 32, 4);
-  if (!hash.every((v, i) => v === signature[i]) || vertices !== source.getTotalVertices() ||
-      first % 3 || second % 3 || 48 + (first + second) * 2 !== data.byteLength) return;
+  const end = 48 + (first + second) * 2;
+  if (!hash.every((v, i) => v === signature[i]) || !vertices || vertices > 65535 ||
+      vertices !== source.getTotalVertices() || solid > 1 ||
+      first % 3 || second % 3 || end > data.byteLength) return;
   const indices = [new Uint16Array(data, 48, first), new Uint16Array(data, 48 + first * 2, second)];
   if (indices.some(list => list.some(index => index >= vertices))) return;
+  if (end < data.byteLength) {
+    const original = source.getIndices();
+    if (!original || original.length > 3 * 65536 || original.length % 3 || end + original.length / 3 * 2 !== data.byteLength) return;
+    const order = new Uint16Array(data, end);
+    const seen = new Uint8Array(order.length);
+    const ordered = new Uint16Array(original.length);
+    for (let i = 0; i < order.length; i++) {
+      const face = order[i];
+      if (face >= order.length || seen[face]) return;
+      seen[face] = 1;
+      for (let j = 0; j < 3; j++) ordered[3 * i + j] = original[3 * face + j];
+    }
+    // Só trocar depois de validar a permutação inteira. Ainda não há clones.
+    source.setIndices(ordered, vertices);
+  }
   baked.set(source, { solid: !!solid, indices });
 }
 

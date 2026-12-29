@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { Mesh, MeshBuilder, NullEngine, Scene, StandardMaterial, VertexBuffer } from '@babylonjs/core';
 import { NodeIO } from '@gltf-transform/core';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
-import { isClosedSolid, bakeIndices } from '../tools/lod.mjs';
+import { MeshoptEncoder } from 'meshoptimizer/encoder';
+import { isClosedSolid, bakeIndices, orderTriangles } from '../tools/lod.mjs';
 import { prepareDistantMeshes, registerDetail } from '../src/detail';
 import { readFile } from 'node:fs/promises';
 
@@ -34,7 +35,22 @@ it('compartilha os níveis de detalhe entre cópias sem alterar a geometria pró
     await registerDetail(source.geometry!, new Uint8Array([1]), data);
     prepareDistantMeshes([source]);
     expect(source.hasLODLevels).toBe(false);
+    const [, , first, second] = new Uint32Array(data, 32, 4);
+    const offset = 48 + 2 * (first + second);
+    const order = new Uint16Array(data, offset);
+    expect(order.length).toBe(original / 3);
+    const invalid = data.slice(0);
+    const bad = new Uint16Array(invalid, offset);
+    bad[0] = bad[1];
+    const before = source.getIndices()!;
+    await registerDetail(source.geometry!, bytes, invalid);
+    prepareDistantMeshes([source]);
+    expect(source.hasLODLevels).toBe(false);
+    expect(source.getIndices()).toBe(before);
+
     await registerDetail(source.geometry!, bytes, data);
+    const after = source.getIndices()!;
+    expect(after.every((vertex, i) => vertex === before[3 * order[Math.floor(i / 3)] + i % 3])).toBe(true);
     prepareDistantMeshes([source, copy, small]);
 
     expect(small.hasLODLevels).toBe(false);
@@ -56,4 +72,18 @@ it('compartilha os níveis de detalhe entre cópias sem alterar a geometria pró
     scene.dispose();
     engine.dispose();
   }
+});
+
+it('preserva a orientação, os índices esparsos e as repetições ao reordenar triângulos', async () => {
+  await MeshoptEncoder.ready;
+  const source = new Uint32Array([5, 65534, 7, 105, 201, 9, 7, 65534, 8, 5, 65534, 7]);
+  const before = source.slice();
+  const triangles = (indices: Uint16Array | Uint32Array) => {
+    const faces = [];
+    for (let i = 0; i < indices.length; i += 3) faces.push(indices.subarray(i, i + 3).join(','));
+    return faces.sort();
+  };
+  const result = orderTriangles(source);
+  expect(source).toEqual(before);
+  expect(triangles(result)).toEqual(triangles(before));
 });

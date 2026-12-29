@@ -100,6 +100,63 @@ Na repetição com o loop normal e lanterna ligada, a porta da enfermaria passou
 
 A geometria pesa nos quartos. Na entrada, reduzir os objetos distantes não muda o custo e o quadro já ultrapassa os 8,33 ms para 120 FPS. A próxima investigação deve separar o custo por pixel dos materiais e do pós-processamento, mantendo a câmera fixa e alternando uma passagem por vez. Na porta da enfermaria o passe principal consumiu 12,26 ms dos 16,91 ms observados. Reduzir a resolução tem impacto mensurável em nitidez e continua sendo uma opção do jogador.
 
+## Quarta rodada na Radeon integrada
+
+O objetivo de 120 FPS deixa 8,33 ms por quadro. O Chrome headless usou WebGPU em AMD RDNA 2 com a janela em 1920 × 1080, gore FULL, FPS Livre e a resolução 3D indicada. O adaptador foi verificado antes da carga e na engine. Outro jogo estava usando a placa dedicada. CPU, largura de banda de memória e limites térmicos podem variar entre execuções. Os valores representam amostras curtas nesta máquina.
+
+### Mudanças e custo visual
+
+- O shader WebGPU do cenário plano usa Fresnel escalar apenas em dielétricos de refletância neutra, sem normal map nem camadas incompatíveis. A lanterna evita avaliar reflexos fora do alcance e em faces voltadas para trás. A névoa EXP2 combina os expoentes quando a conversão sRGB aproximada está ativa. O limite de luzes continua baseado na capacidade exposta e na sobreposição. Nesta Radeon havia 12 blocos por estágio e espaço para 8 luzes por material, incluindo a lanterna e a hemisférica.
+- A etapa de cor lê diretamente o texel da cena. A aberração cromática mantém o deslocamento dos canais e usa o texel central sem interpolação. Foram mantidos HDR, bloom, ACES, vinheta, grão e FXAA. A resolução padrão continua nativa.
+- A lanterna presa à câmera reaproveita profundidade e desfoque com os 65 objetos imóveis. Em séries de 14 quadros houve uma atualização ao ligar, zero parado, 14 em rotação, uma na mudança do campo de visão e uma ao religar. A lista de objetos e as matrizes são verificadas. Se a lanterna passar a oscilar independentemente da câmera ou houver deformações por shader, é preciso invalidar também por essas mudanças. As seis capturas do teste isolado de sombras coincidiram pixel a pixel.
+- O build agrupa triângulos opacos que reutilizam vértices. Os dois níveis de detalhe mantêm o mesmo número de faces, posições, UVs, normais e índices de vértice por face. Para o nível próximo, a ordem é uma lista de números de triângulo de 16 bits. O carregador valida a permutação antes de trocar os índices. Os originais continuam intactos. Os níveis distantes reutilizam os atributos do original e não duplicam os buffers. Modelos com transparência mantêm a ordem anterior.
+- No ensaio A/B/B/A em 720p na porta da enfermaria, com rotação, a mediana dos passes foi de 9,11 / 7,34 / 7,41 / 9,11 ms. A era a ordem original e B a ordem otimizada em todos os níveis. Com apenas os dois níveis reduzidos reordenados, as duas amostras centrais foram de 7,73 ms. Uma execução separada de vazão nessa configuração intermediária ficou em 117 quadros/s no mesmo ponto.
+
+### Medidas com a câmera girando
+
+Cada execução de `--gpu-time` mede 48 quadros por posição, com as animações normais e um ciclo de ±0,16 radiano. O benchmark soma os intervalos de cada passagem de renderização no mesmo quadro e então calcula a mediana e o percentil 95. As cópias, a espera entre passagens e a apresentação podem consumir tempo adicional. A coluna de lote vem de uma execução separada com 150 quadros por posição e até dois em trânsito, incluindo CPU e espera final pela GPU.
+
+| Local | GPU 720p p50 / p95 (ms) | Lote 720p (quadros/s) | GPU 1080p p50 / p95 (ms) | Lote 1080p (quadros/s) |
+|---|---:|---:|---:|---:|
+| Entrada | 4,52 / 5,05 | 202 e 200 | 9,57 / 9,96 | 93 |
+| Entrada com lanterna | 4,85 / 5,44 | 179 e 184 | 10,49 / 10,75 | 86 |
+| Porta da necropsia | 5,96 / 6,49 | 149 e 146 | 12,26 / 12,65 | 73 |
+| Enfermaria | 5,64 / 6,09 | 161 e 159 | 11,60 / 12,12 | 79 |
+| Porta da enfermaria | 7,47 / 8,00 | 122 e 120 | 15,66 / 16,12 | 61 |
+| Volta | 5,83 / 6,62 | 154 e 151 | 12,91 / 13,96 | 71 |
+
+Em 720p os 288 quadros medidos ficaram dentro do orçamento dos passes. A 1080p todos os 288 ultrapassaram 8,33 ms. Em 540p o p95 mais alto foi de 5,31 ms. As duas colunas de lote representam vazão média arredondada. O loop observado ficou em 60–61 FPS nas telas de 59/60 Hz. A margem em 720p na porta da enfermaria é pequena. A apresentação sustentada a 120 Hz ainda precisa ser medida em um monitor compatível, com CPU e memória livres e uma sequência longa de caminhada e giros.
+
+### Comparação controlada e validação
+
+Em 1080p com câmera estática, iluminação, grão e semente controlados, partículas desligadas e 12 quadros por posição, repetimos a soma das medianas por passe da rodada anterior. Este ensaio permite separar o custo dos shaders do ganho com a geometria.
+
+| Local | Referência (ms) | PBR e pós (ms) | Com reuso da sombra (ms) | Com índices otimizados (ms) |
+|---|---:|---:|---:|---:|
+| Entrada | 9,76 | 9,44 | 9,44 | 9,37 |
+| Entrada com lanterna | 10,55 | 10,16 | 10,09 | 10,22 |
+| Porta da necropsia | 13,17 | 13,24 | 12,78 | 11,80 |
+| Enfermaria | 12,65 | 12,52 | 11,93 | 11,14 |
+| Porta da enfermaria | 16,78 | 16,58 | 16,06 | 14,22 |
+| Volta | 13,76 | 13,30 | 13,30 | 13,11 |
+
+O ganho isolado nos shaders foi pequeno e variou por cena. Na porta da enfermaria o passe principal passou de 12,26 para 10,22 ms e ainda excede sozinho o orçamento de 120 FPS em 1080p. Uma próxima investigação pode medir o custo por material nesse passe e avaliar a cobertura das malhas pela abertura da porta, incluindo a transição entre os ambientes.
+
+Nos seis pares de imagens de 1920 × 1080, excluindo 35 linhas superiores e 40 inferiores do HUD, 7 dos 34.732.800 valores RGB mudaram mais de 3/255. A maior diferença foi 20/255. Isolando a ordem dos triângulos, a diferença acima de 3/255 ficou em um pixel na enfermaria. A conferência de imagens fixas não cobre artefatos temporais. Alternativas de bloom com menor precisão e uma troca do FXAA foram descartadas por mudança de contraste ou custo.
+
+A comparação dos 16 arquivos de índices de cada plataforma com a versão anterior confirmou os mesmos trios orientados com multiplicidade nos dois níveis reduzidos. O custo extra antes da compressão foi 1.279.676 bytes para 16 permutações dos originais e 719.784 bytes para 15 permutações do preset web. Na ausência de uma permutação válida, preserva-se a ordem original. O código do meshoptimizer continua restrito às ferramentas de build.
+
+### Repetir na integrada
+
+```bash
+npm run bench -- 720 --vendor=amd --motion --gpu-time
+npm run bench -- 720 --vendor=amd --motion
+npm run bench -- 1080 --vendor=amd --motion --gpu-time
+npm run bench -- 1080 --vendor=amd --motion
+```
+
+Retire `--motion` para medir com câmera fixa. O filtro `--vendor=amd` exige que o navegador exponha esse fabricante e aborta em caso de divergência. Ele não distingue duas GPUs do mesmo fabricante. `--gpu-time` exige suporte a `timestamp-query`. A instrumentação só existe no navegador do benchmark.
+
 ## Como conferir
 
 1. Executar `npm test` e `npm run build`. Iniciar com `npm run dev` ou `npm run electron` após o build.

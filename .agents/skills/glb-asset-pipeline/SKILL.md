@@ -17,9 +17,16 @@ description: Otimizar GLBs existentes para jogos web e preparar exportacoes Trel
 
 Use esta skill quando o projeto precisar reduzir GLBs para itch.io ou outra distribuicao web, ou quando for criar novos modelos 3D pelo ComfyUI com configuracoes mais adequadas a navegadores.
 
+## Derivados para tempo real
+
+- Para ComfyUI ou Tripo3D, guarde a referência densa e a versão editável. Faça retopologia onde a decimação deformar juntas, aberturas ou a silhueta. Um quad normalmente vira dois triângulos no GLB. Fixe a triangulação, as UVs e a base tangente antes do bake de normais. Inspecione o resultado exportado em luz rasante.
+- Compare compartilhamento de geometria com instanciamento por região, material e nível de detalhe. Meça o descarte de instâncias ocultas e o custo da lista de sombras. Preserve colisores, pivôs e interações.
+- Compare KTX2/Basis com os mapas originais em alvos reais. Valide transcodificação offline, sRGB e dados lineares, custo de upload, mipmaps, reflexos e memória residente antes de promover.
+- Pré-calcule índices para cada GLB final após simplificação e reordenação. Confira identidade, limites e formato de índices. Reutilize os buffers entre cópias e preserve a geometria próxima como fallback. No projeto com `tools/lod.mjs`, valide separadamente os GLBs do Electron e do itch.io. Compare `npm run bench -- 1080 --no-lod` e `npm run bench -- 1080` no mesmo adaptador, com a mesma câmera e sombras.
+
 ## Antes de processar
 
-1. Confira o endpoint local declarado no cliente ComfyUI do projeto; neste projeto o padrao confirmado e `http://127.0.0.1:8188`.
+1. Somente ao gerar com ComfyUI, confira o endpoint local declarado no cliente ComfyUI do projeto; neste projeto o padrao confirmado e `http://127.0.0.1:8188`.
 2. Inspecione os GLBs com o verificador do projeto ou `gltf-transform inspect`: tamanho, triangulos, resolucao e bytes das texturas.
 3. Mostre a estimativa antes de escrever arquivos e pergunte qual perfil usar. Explique que a reducao de tamanho depende de quanto do GLB e textura versus geometria e que so a medicao depois do processamento e exata.
 
@@ -48,6 +55,12 @@ Esses numeros sao metas e estimativas, nao garantias. Texturas PNG continuam sem
 - Confira no workflow os IDs e tipos dos nos antes de alterar parametros: `186` (DecimateMesh), `288` (PrimitiveInt da textura), `224` (normal map) e `322` (Save3DAdvanced). Nao altere `viewport_state`.
 - Depois da geracao, valide o GLB, compare a aparencia, copie-o para a pasta de modelos somente quando aprovado, atualize o manifest de assets e execute o gerador do mapa de hashes do projeto. Em seguida, rode o otimizador e confira as metricas.
 - Rode um job por vez na GPU local. Nao reinicie ou interrompa o ComfyUI durante uma geracao longa; use o timeout e o polling existentes no cliente local.
+
+## Cache de vértices
+
+Antes de reduzir mais a malha, compare a ordem original dos triângulos opacos com uma ordem que agrupe faces vizinhas após a simplificação de cada LOD. Verifique primeiro se o importador já faz isso. Preserve os limites de cada primitiva. Evite alterar a ordem de transparências e de superfícies coplanares cuja sobreposição seja intencional.
+
+Se vários níveis compartilham atributos, reverta a renumeração de vértices do otimizador nos índices ou remapeie todos os fluxos em conjunto. Compare os trios orientados com multiplicidade, inclusive índices esparsos e costuras. Verifique a largura dos índices. Repita o percurso em ordem A/B/B/A com câmera fixa e em movimento. Registre tempo de GPU, tamanho final e diferenças por pixel. Descarte a mudança se provocar cintilação ou regressão de custo no alvo.
 
 ## ZIP HTML5 do itch.io
 

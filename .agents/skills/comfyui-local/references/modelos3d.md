@@ -23,6 +23,10 @@ Grave cada campo em `inputs` do respectivo nó. Fora desse objeto o servidor pod
 | 233 | BakeAmbientOcclusion | Confira a oclusão opcional em 1024 |
 | 322 | Save3DAdvanced | Use prefixo próprio de saída e preserve `viewport_state` |
 
+## Conferir a malha antes do lote
+
+Siga os vínculos reais de `inputs` dos nós de projeção e exportação. Confira se o bake lê o detalhe da malha densa e se a malha de destino tem as mesmas UVs e triangulação da exportação. Se mudar a retopologia ou as costuras, refaça o bake do destino. Valide um exemplar perto e várias cópias na cena conforme o [roteiro de produção e entrega](orcamento-3d.md#da-malha-de-autoria-ao-glb). Registre custo e defeitos antes de replicar o workflow.
+
 ## Acompanhar e validar
 
 - Execute um job de cada vez. Acompanhe o identificador retornado pelo servidor e registre o progresso em log. O cliente consulta o histórico a cada cinco segundos com espera de até 40 minutos por objeto. Se a espera expirar, confira a fila e o histórico antes de repetir. Evite cancelar ou reiniciar uma geração ativa.

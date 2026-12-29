@@ -1,5 +1,5 @@
 import {
-  BlurPostProcess, Camera, ChromaticAberrationPostProcess, Constants,
+  BlurPostProcess, Camera, Constants,
   ExtractHighlightsPostProcess, FxaaPostProcess, PostProcess, ShaderLanguage,
   ShaderStore, Texture, Vector2,
 } from '@babylonjs/core';
@@ -13,7 +13,6 @@ ShaderStore.ShadersStoreWGSL.hospitalGradePixelShader = `
 varying vUV: vec2f;
 var textureSamplerSampler: sampler;
 var textureSampler: texture_2d<f32>;
-var originalSampler: sampler;
 var original: texture_2d<f32>;
 uniform seed: f32;
 #include<imageProcessingDeclaration>
@@ -21,13 +20,27 @@ uniform seed: f32;
 #include<imageProcessingFunctions>
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
-  let scene = textureSample(original, originalSampler, input.vUV);
-  let bloom = textureSample(textureSampler, textureSamplerSampler, input.vUV).rgb;
+  let scene = textureLoad(original, vec2i(input.position.xy), 0);
+  let bloom = textureSampleLevel(textureSampler, textureSamplerSampler, input.vUV, 0.0).rgb;
   let hdr = max(scene.rgb + 0.45 * bloom, vec3f(0.0));
   let rgb = applyImageProcessing(vec4f(hdr, scene.a)).rgb;
   let noise = dither(input.vUV * uniforms.seed, 14.0);
   let weight = 0.5 - 0.5 * cos(getLuminance(rgb) * PI * 2.0);
   fragmentOutputs.color = vec4f(max(rgb + vec3f(noise * weight), vec3f(0.0)), scene.a);
+}`;
+
+// O deslocamento de canais é constante na tela (intensidade radial zero).
+ShaderStore.ShadersStoreWGSL.hospitalFringePixelShader = `
+varying vUV: vec2f;
+var textureSamplerSampler: sampler;
+var textureSampler: texture_2d<f32>;
+uniform shift: vec2f;
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let r = textureSampleLevel(textureSampler, textureSamplerSampler, input.vUV - uniforms.shift, 0.0);
+  let g = textureLoad(textureSampler, vec2i(input.position.xy), 0);
+  let b = textureSampleLevel(textureSampler, textureSamplerSampler, input.vUV + uniforms.shift, 0.0);
+  fragmentOutputs.color = vec4f(r.r, g.g, b.b, clamp(r.a + g.a + b.a, 0.0, 1.0));
 }`;
 
 export function createWebGpuPipeline(camera: Camera) {
@@ -56,9 +69,11 @@ export function createWebGpuPipeline(camera: Camera) {
     effect.setFloat('seed', Math.random() + 1);
   };
   // Após o ACES a imagem está no intervalo de saída do monitor.
-  const fringe = new ChromaticAberrationPostProcess('fringe', engine.getRenderWidth(),
-    engine.getRenderHeight(), 1, camera, samplingMode);
-  fringe.aberrationAmount = 14;
+  const fringe = new PostProcess('fringe', 'hospitalFringe', {
+    camera, engine, size: 1, samplingMode, shaderLanguage: ShaderLanguage.WGSL, uniforms: ['shift'],
+  });
+  const offset = 14 * 0.707 * 0.3;
+  fringe.onApply = effect => effect.setFloat2('shift', offset / fringe.width, offset * 0.5 / fringe.height);
   const fxaa = new FxaaPostProcess('fxaa', 1, camera, samplingMode);
   const passes = [blurX, blurY, grade, fringe, fxaa];
   for (const pass of passes) pass.autoClear = false;

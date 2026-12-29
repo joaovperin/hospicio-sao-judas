@@ -7,7 +7,7 @@ import {
 import { buildWorld, cullStaticWorld, WorldResult, isEmergencyLight } from './world';
 import { HorrorAudio } from './audio';
 import { LightDirector, lightBudget } from './lightDirector';
-import { optimizeLighting, cullShadowCasters } from './rendering';
+import { optimizeLighting, cullShadowCasters, cacheFlashlightShadows } from './rendering';
 import { createWebGpuPipeline } from './postProcessing';
 import { prepareDistantMeshes } from './detail';
 import { loadManifest, placeModel, loadSurfaceTextures, assetUrl } from './assets';
@@ -226,7 +226,10 @@ export class Game {
     this.showLoading(0.75, 'compilando shaders...');
     await this.warmup();
     cullStaticWorld(this.scene);
-    if (this.flashShadow) cullShadowCasters(this.flashShadow);
+    if (this.flashShadow) {
+      cullShadowCasters(this.flashShadow);
+      cacheFlashlightShadows(this.flashShadow, this.camera);
+    }
     this.bindInput();
     this.hideLoading();
     logInfo(`[loading] concluído em ${Math.round(performance.now() - t0)}ms`);
@@ -265,7 +268,8 @@ export class Game {
       this.dustPS.manualEmitCount = -1;
       scene.skipFrustumClipping = false;
       this.flashlight.intensity = 0;
-      this.setShadowRefresh(false);
+      const map = this.flashShadow?.getShadowMap();
+      if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
     }
     await frame();
     if (engine instanceof WebGPUEngine) {
@@ -811,16 +815,9 @@ export class Game {
     this.engine.maxFPS = this.fpsCap || undefined;
   }
 
-  private setShadowRefresh(on: boolean): void {
-    const map = this.flashShadow?.getShadowMap();
-    if (map) map.refreshRate = on
-      ? RenderTargetTexture.REFRESHRATE_RENDER_ONEVERYFRAME
-      : RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
-  }
-
   private toggleFlashlight(): void {
     this.flashlightOn = !this.flashlightOn;
-    this.setShadowRefresh(this.flashlightOn);
+    if (this.flashlightOn) this.flashShadow?.getShadowMap()?.resetRefreshCounter();
     this.flashlight.intensity = this.flashlightOn ? 30 : 0;
     // destaca o comando F no HUD enquanto a lanterna esta desligada
     const fHint = document.getElementById('fHint');

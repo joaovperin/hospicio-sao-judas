@@ -1,4 +1,5 @@
 import { NodeIO } from '@gltf-transform/core';
+import { MeshoptEncoder } from 'meshoptimizer/encoder';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -39,8 +40,41 @@ export function isClosedSolid(vertices, indices) {
   return balance.size === 0 && volume > 0;
 }
 
+// Agrupar triângulos que compartilham vértices para aproveitar o cache da GPU.
+// O encoder também renumera vértices. Desfazer apenas a renumeração mantém
+// os atributos compartilhados, inclusive nas costuras de UV e de normais.
+export function orderTriangles(indices) {
+  const ordered = new Uint32Array(indices);
+  const [remap, count] = MeshoptEncoder.reorderMesh(ordered, true, false);
+  const original = new Uint16Array(count);
+  for (let i = 0; i < remap.length; i++) {
+    if (remap[i] < count) original[remap[i]] = i;
+  }
+  return Uint16Array.from(ordered, index => original[index]);
+}
+
+// Para a malha próxima basta guardar um número por triângulo. Não duplicar
+// os três índices nem alterar os GLBs originais. Cada chave cabe em 48 bits.
+function triangleOrder(indices) {
+  const count = indices.length / 3;
+  if (count > 65536) return new Uint16Array();
+  const key = (a, i) => a[i] * 2 ** 32 + a[i + 1] * 65536 + a[i + 2];
+  const faces = new Map();
+  for (let i = 0; i < indices.length; i += 3) faces.set(key(indices, i), i / 3);
+  if (faces.size !== count) return new Uint16Array();
+  const ordered = orderTriangles(indices);
+  const result = new Uint16Array(count);
+  for (let i = 0; i < count; i++) {
+    const face = faces.get(key(ordered, i * 3));
+    if (face === undefined) return new Uint16Array();
+    result[i] = face;
+  }
+  return result;
+}
+
 // O pacote de índices começa com o SHA-256 do GLB e quatro inteiros de
-// 32 bits (vértices, sólido, contagem de cada nível). Os índices são u16.
+// 32 bits (vértices, sólido, contagem de cada nível). Depois dos índices
+// u16 dos dois níveis pode vir a permutação u16 dos triângulos próximos.
 export async function bakeIndices(bytes) {
   const doc = await new NodeIO().readBinary(bytes);
   const primitives = doc.getRoot().listMeshes().flatMap(m => m.listPrimitives());
@@ -51,16 +85,19 @@ export async function bakeIndices(bytes) {
   const indices = new Uint32Array(p.getIndices().getArray());
   if (!(positions instanceof Float32Array) || positions.length / 3 > 65535 ||
       indices.length < 30000) return Buffer.alloc(0);
-  await MeshoptSimplifier.ready;
+  await Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
+  const opaque = (p.getMaterial()?.getAlphaMode() ?? 'OPAQUE') === 'OPAQUE';
   const solid = isClosedSolid(positions, indices);
   const reduced = levels.map(({ fraction, error }) => {
     const [result] = MeshoptSimplifier.simplify(indices, positions, 3,
       Math.floor(indices.length * fraction / 3) * 3, error, ['Prune']);
-    return new Uint16Array(result.length < indices.length * 0.9 ? result : []);
+    if (!result.length || result.length >= indices.length * 0.9) return new Uint16Array();
+    return opaque ? orderTriangles(result) : new Uint16Array(result);
   });
   const header = new Uint32Array([positions.length / 3, Number(solid), ...reduced.map(a => a.length)]);
+  const order = opaque ? triangleOrder(indices) : new Uint16Array();
   return Buffer.concat([createHash('sha256').update(bytes).digest(),
-    Buffer.from(header.buffer), ...reduced.map(a => Buffer.from(a.buffer))]);
+    Buffer.from(header.buffer), ...reduced.map(a => Buffer.from(a.buffer)), Buffer.from(order.buffer)]);
 }
 
 async function models() {

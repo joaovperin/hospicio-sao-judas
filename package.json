@@ -26,7 +26,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "gudangjs": "https://github.com/joaovperin/gudang/releases/download/1.2.2/gudangjs-1.2.2.tgz",
+    "gudangjs": "1.2.3",
     "happy-dom": "^21.0.4",
     "meshoptimizer": "^1.3.0",
     "playwright-core": "^1.66.1",
