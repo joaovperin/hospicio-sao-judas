@@ -222,7 +222,13 @@ export class Game {
       }
     }
     this.lightDirector.update(this.camera.position, 1);
-    optimizeLighting(this.scene, this.world.mats);
+    const mats = this.world.mats;
+    if (this.engine.isWebGPU) {
+      // Paredes e molduras opacas ocultam fragmentos caros. Repetir o
+      // desenho dos GLBs, portas ou do piso custou mais na Radeon.
+      for (const mat of [mats.wallLower, mats.tileUpper, mats.wood]) mat.needDepthPrePass = true;
+    }
+    optimizeLighting(this.scene, mats);
     this.showLoading(0.75, 'compilando shaders...');
     await this.warmup();
     cullStaticWorld(this.scene);
@@ -313,6 +319,7 @@ export class Game {
       // CreatePlane tem a face frontal em -Z. Virá-la para dentro da sala.
       plane.rotation.y = -p.ry;
       const mat = new StandardMaterial('posterMat_' + p.key, scene);
+      mat.needDepthPrePass = this.engine.isWebGPU;
       const tex = new Texture(url, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE,
         undefined, () => { plane.dispose(); mat.dispose(); });
       mat.diffuseTexture = tex;

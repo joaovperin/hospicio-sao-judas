@@ -64,13 +64,10 @@ try {
       const create = GPUTexture.prototype.createView;
       GPUTexture.prototype.createView = function (descriptor) {
         const view = create.call(this, descriptor);
-        if (this.format === 'rgba16float') views.set(view, [this.width, this.height]);
+        views.set(view, this);
         return view;
       };
-      window.isSceneTarget = (view, width, height) => {
-        const size = views.get(view);
-        return size?.[0] === width && size[1] === height;
-      };
+      window.textureForView = view => views.get(view);
     }
     const request = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = function (options = {}) {
@@ -127,7 +124,11 @@ async function measure(page) {
       let used = 0;
       let incomplete = false;
       const ends = [];
-      const main = new Set();
+      const targets = [];
+      const chain = camera._postProcesses.filter(Boolean);
+      const intermediate = chain.slice(0, -1).map(pass =>
+        pass._outputTexture?.texture?._hardwareTexture?.underlyingResource);
+      if (!chain.length || intermediate.some(t => !t)) throw new Error('Cadeia de pós incompleta.');
       const width = engine.getRenderWidth(true);
       try {
         proto.beginRenderPass = function (descriptor) {
@@ -135,7 +136,7 @@ async function measure(page) {
             incomplete = true;
             return begin.call(this, descriptor);
           }
-          if (window.isSceneTarget(descriptor.colorAttachments[0]?.view, width, height)) main.add(used);
+          targets.push(window.textureForView(descriptor.colorAttachments[0]?.view));
           const timestampWrites = { querySet, beginningOfPassWriteIndex: used++, endOfPassWriteIndex: used++ };
           return begin.call(this, { ...descriptor, timestampWrites });
         };
@@ -154,29 +155,51 @@ async function measure(page) {
         await read.mapAsync(GPUMapMode.READ);
         const times = new BigUint64Array(read.getMappedRange());
         const mainMs = [];
+        const postMs = [];
+        const stages = chain.map(() => []);
         let index = 0;
         const totals = ends.map(end => {
           let ticks = 0n;
           let sceneTicks;
+          let postTicks = 0n;
+          let stage = 0;
           for (; index < end; index += 2) {
             const delta = times[index + 1] - times[index];
             if (delta < 0n) throw new Error('Relógio da GPU inválido.');
-            if (main.has(index)) {
+            const target = targets[index / 2];
+            if (target?.format === 'rgba16float' && target.width === width && target.height === height) {
               if (sceneTicks !== undefined) throw new Error('Passe principal ambíguo.');
               sceneTicks = delta;
+            } else if (sceneTicks !== undefined) {
+              // Um alvo pode ser reutilizado. Conferir identidade e posição
+              // na cadeia, incluindo a saída final para a tela.
+              if (stage >= chain.length || !target || (stage < intermediate.length
+                ? target !== intermediate[stage]
+                : target.width !== width || target.height !== height || intermediate.includes(target))) {
+                throw new Error('Destino inesperado no pós: ' + (chain[stage]?.name ?? stage));
+              }
+              stages[stage++].push(Number(delta) / 1e6);
+              postTicks += delta;
             }
             ticks += delta;
           }
           if (!ticks) throw new Error('Quadro sem timestamps válidos.');
           if (!sceneTicks) throw new Error('Passe principal HDR ausente ou sem timestamps.');
           mainMs.push(Number(sceneTicks) / 1e6);
+          if (stage !== chain.length) throw new Error('Faltaram passes de pós.');
+          postMs.push(Number(postTicks) / 1e6);
           return Number(ticks) / 1e6;
         }).sort((a, b) => a - b);
         mainMs.sort((a, b) => a - b);
+        postMs.sort((a, b) => a - b);
         const percentile = (values, q) => +values[Math.ceil(q * values.length) - 1].toFixed(2);
         return { 'FPS no loop': Math.round(fps),
+          post: { ...Object.fromEntries(stages.map((values, i) =>
+            [chain[i].name, percentile(values.sort((a, b) => a - b), 0.5)])),
+            'Pós p50 ms': percentile(postMs, 0.5), 'Pós p95 ms': percentile(postMs, 0.95) },
           'Principal p50 ms': percentile(mainMs, 0.5), 'Principal p95 ms': percentile(mainMs, 0.95),
-          'GPU p50 ms': percentile(totals, 0.5), 'GPU p95 ms': percentile(totals, 0.95), 'acima de 8,33 ms': totals.filter(t => t > 1000 / 120).length };
+          'GPU p50 ms': percentile(totals, 0.5), 'GPU p95 ms': percentile(totals, 0.95),
+          'GPU máx ms': percentile(totals, 1), 'acima de 8,33 ms': totals.filter(t => t > 1000 / 120).length };
       } finally {
         proto.beginRenderPass = begin;
         querySet.destroy();
@@ -194,7 +217,8 @@ async function measure(page) {
       const sweep = motion && scene.onBeforeRenderObservable.add(() => {
         camera.rotation.y = yaw + 0.16 * Math.sin(step++ * Math.PI / 24);
       });
-      await new Promise(resolve => setTimeout(resolve, 400));
+      // Aquecer a mesma quantidade de quadros e iniciar na mesma fase do giro.
+      for (let i = 0; i < 24; i++) await new Promise(done => engine.onEndFrameObservable.addOnce(done));
       if (gpuTime) {
         results.push({ local, ...await profilePasses() });
         if (sweep) scene.onBeforeRenderObservable.remove(sweep);
@@ -231,7 +255,11 @@ async function measure(page) {
   console.log(`3D em ${height}p, janela em 1080p, gore FULL, FPS Livre`);
   if (motion) console.log('Câmera girando ±0,16 rad em ciclos de 48 quadros.');
   if (gpuTime) console.log('Soma dos passes de renderização por quadro, 48 quadros por posição.');
-  console.table(rows);
+  console.table(rows.map(({ post, ...row }) => row));
+  if (gpuTime) {
+    console.log('Medianas por efeito em ms. Os percentis do pós usam a soma por quadro.');
+    console.table(rows.map(({ local, post }) => ({ local, ...post })));
+  }
 }
 
 // Referências determinísticas de imagem. Não usar para medir desempenho.

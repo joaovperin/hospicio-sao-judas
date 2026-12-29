@@ -163,6 +163,12 @@ O benchmark agora mede separadamente o passe principal em HDR e a soma dos passe
 
 O [registro do experimento](docs/performance/optimizer/2026-12-29-passe-principal.md) contém os seis pontos, métodos, alternativas descartadas, limitações e a comparação de 18 pares de imagens. Para gerar o conjunto de referência, rode `npm run bench -- 1080 --vendor=amd --capture` em cada versão com a mesma ferramenta. Compare as duas pastas impressas pelo comando usando `node tools/compare-frames.mjs build/frames-ANTES build/frames-DEPOIS`.
 
+## Sexta rodada na Radeon integrada
+
+Na [comparação A/B/B/A com dd1647a](docs/performance/optimizer/2026-12-29-arquitetura.md), a porta da enfermaria passou de 9,50–9,57 para 9,11 ms no passe principal e de 13,89–13,96 para 13,50 ms na soma dos passes em 1080p. Na necropsia o principal subiu 0,07 ms e o total permaneceu na mesma faixa. O loop marcou 60 FPS. A vazão em lote variou de 66 a 99 quadros/s na nova versão. Os 576 quadros medidos excederam o orçamento de 8,33 ms.
+
+O WebGPU antecipa profundidade em paredes, molduras e cartazes. O bloom reutiliza um alvo HDR de 3,96 MiB. Em tela opaca o FXAA usa a luminância no alfa para identificar regiões planas. As 18 imagens coincidiram nos canais RGB comparados fora do HUD. O argumento `--gpu-time` agora separa os efeitos e mede o total do pós por quadro.
+
 ## Como conferir
 
 1. Executar `npm test` e `npm run build`. Iniciar com `npm run dev` ou `npm run electron` após o build.

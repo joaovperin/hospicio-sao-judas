@@ -6,6 +6,8 @@ import {
 import '@babylonjs/core/ShadersWGSL/ShadersInclude/imageProcessingDeclaration';
 import '@babylonjs/core/ShadersWGSL/ShadersInclude/imageProcessingFunctions';
 import '@babylonjs/core/ShadersWGSL/ShadersInclude/helperFunctions';
+import '@babylonjs/core/ShadersWGSL/fxaa.vertex';
+import { fxaaPixelShaderWGSL } from '@babylonjs/core/ShadersWGSL/fxaa.fragment';
 
 // Combina o bloom, a transformação de cor do Babylon e o grão na ordem
 // original, sem duas viagens extras de ida e volta a texturas HDR de tela cheia.
@@ -40,8 +42,44 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let r = textureSampleLevel(textureSampler, textureSamplerSampler, input.vUV - uniforms.shift, 0.0);
   let g = textureLoad(textureSampler, vec2i(input.position.xy), 0);
   let b = textureSampleLevel(textureSampler, textureSamplerSampler, input.vUV + uniforms.shift, 0.0);
+#ifdef FXAA_LUMA
+  let rgb = vec3f(r.r, g.g, b.b);
+  fragmentOutputs.color = vec4f(rgb, dot(rgb, vec3f(0.2126, 0.7152, 0.0722)));
+#else
   fragmentOutputs.color = vec4f(r.r, g.g, b.b, clamp(r.a + g.a + b.a, 0.0, 1.0));
+#endif
 }`;
+
+// Na tela opaca podemos transportar uma estimativa da luminância no alfa.
+// Dois blocos 2x2 cobrem o centro e os quatro vizinhos do teste do FXAA.
+// Só encerrar cedo quando o contraste for inequivocamente baixo. Cada
+// luminância pode diferir em 1/255 (arredondamento do RGB e do alfa).
+// A folga inclui a interpolação. Bordas seguem o shader original com RGB.
+const flatRegion = `
+  rgbyM.a = 1.0;
+  let offset = 0.5 * uniforms.texelSize;
+  let a = textureGather(3, textureSampler, textureSamplerSampler, input.vUV - offset);
+  let b = textureGather(3, textureSampler, textureSamplerSampler, input.vUV + offset);
+  let low = min(a, b);
+  let high = max(a, b);
+  let lo = min(min(low.x, low.y), min(low.z, low.w));
+  let hi = max(max(high.x, high.y), max(high.z, high.w));
+  if (hi - lo + 0.016 < max(fxaaQualityEdgeThresholdMin, (hi - 0.008) * fxaaQualityEdgeThreshold)) {
+    fragmentOutputs.color = rgbyM;
+    return fragmentOutputs;
+  }
+`;
+
+function prepareOpaqueFxaa(shader: string): boolean {
+  const center = 'var lumaM: f32=FxaaLuma(rgbyM);';
+  const filtered = 'fragmentOutputs.color=textureSampleLevel(textureSampler,textureSamplerSampler,posM,0.0);';
+  if (!shader.includes(center) || !shader.includes(filtered) ||
+      !shader.includes('vec3f(0.2126,0.7152,0.0722)')) return false;
+  ShaderStore.ShadersStoreWGSL.hospitalFxaaPixelShader = shader
+    .replace(center, flatRegion + center)
+    .replaceAll(filtered, filtered + 'fragmentOutputs.color.a=1.0;');
+  return true;
+}
 
 export function createWebGpuPipeline(camera: Camera) {
   const scene = camera.getScene();
@@ -63,18 +101,27 @@ export function createWebGpuPipeline(camera: Camera) {
     defines: ['#define TONEMAPPING 2', '#define EXPOSURE', '#define CONTRAST',
       '#define VIGNETTE', '#define VIGNETTEBLENDMODEMULTIPLY'],
   });
+  // O Babylon associa cada alvo à entrada do passe. Após bloomX ler os
+  // destaques, bloomY pode sobrescrevê-los. O HDR original continua separado.
+  grade.shareOutputWith(blurX);
   grade.onApply = effect => {
     config.bind(effect);
     effect.setTextureFromPostProcess('original', highlights);
     effect.setFloat('seed', Math.random() + 1);
   };
   // Após o ACES a imagem está no intervalo de saída do monitor.
+  const useLuma = scene.clearColor.a === 1 && prepareOpaqueFxaa(fxaaPixelShaderWGSL.shader);
   const fringe = new PostProcess('fringe', 'hospitalFringe', {
     camera, engine, size: 1, samplingMode, shaderLanguage: ShaderLanguage.WGSL, uniforms: ['shift'],
+    defines: useLuma ? '#define FXAA_LUMA' : undefined,
   });
   const offset = 14 * 0.707 * 0.3;
   fringe.onApply = effect => effect.setFloat2('shift', offset / fringe.width, offset * 0.5 / fringe.height);
-  const fxaa = new FxaaPostProcess('fxaa', 1, camera, samplingMode);
+  const fxaa = useLuma ? new PostProcess('fxaa', 'hospitalFxaa', {
+    camera, engine, size: 1, samplingMode, shaderLanguage: ShaderLanguage.WGSL,
+    vertexUrl: 'fxaa', uniforms: ['texelSize'],
+  }) : new FxaaPostProcess('fxaa', 1, camera, samplingMode);
+  if (useLuma) fxaa.onApply = effect => effect.setFloat2('texelSize', fxaa.texelSize.x, fxaa.texelSize.y);
   const passes = [blurX, blurY, grade, fringe, fxaa];
   for (const pass of passes) pass.autoClear = false;
   return {
