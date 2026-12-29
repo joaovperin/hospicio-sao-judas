@@ -181,6 +181,7 @@ export class Game {
       this.loadingBar = this.loadingEl.querySelector<HTMLElement>('.load-fill');
       this.elMsg = this.loadingEl.querySelector<HTMLElement>('.load-msg');
     }
+    this.loadingEl.setAttribute('aria-busy', String(frac < 1));
     if (this.loadingBar) this.loadingBar.style.width = Math.round(frac * 100) + '%';
     if (this.elMsg) this.elMsg.textContent = msg;
   }

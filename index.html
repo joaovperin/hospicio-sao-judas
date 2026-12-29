@@ -88,7 +88,18 @@
     }
     #loading .load-fill {
       height: 100%; width: 0%; background: linear-gradient(90deg, #5a1616, #8c2a20);
-      transition: width 0.35s ease;
+      overflow: hidden; transition: width 0.35s ease;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #loading[aria-busy="true"] .load-fill::after {
+        content: ""; display: block; height: 100%;
+        background: linear-gradient(90deg, transparent 30%, #ffc39a80 50%, transparent 70%);
+        animation: loading-glint 1.5s linear infinite;
+      }
+      @keyframes loading-glint {
+        from { transform: translateX(-70%); }
+        to { transform: translateX(70%); }
+      }
     }
     #loading .load-msg { margin-top: 14px; font-size: 12px; letter-spacing: 0.2em; color: #575049; }
     #menu .settings {
