@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 const height = Number(process.argv[2] ?? 1080);
+const fullGeometry = process.argv.includes('--no-lod');
 if (![1080, 900, 720, 540].includes(height)) throw new Error('Use 1080, 900, 720 ou 540.');
 const server = await createServer({ server: { host: '127.0.0.1', open: false } });
 let browser;
@@ -29,10 +30,15 @@ try {
     for (let i = 0; i < 3 && !(await button.innerText()).includes(height + 'p'); i++) await button.click();
   }
   await page.locator('.play').click();
-  const rows = await page.evaluate(async height => {
+  const rows = await page.evaluate(async ({ height, fullGeometry }) => {
     const game = window.__game;
     const { engine, camera, scene } = game;
     if (!engine.isWebGPU) throw new Error('O benchmark requer WebGPU.');
+    // Alterar apenas a seleção por cobertura mantém materiais, descarte
+    // de faces traseiras, geometria compartilhada e sombras comparáveis.
+    const levels = scene.meshes.filter(m => m.hasLODLevels).flatMap(m => m.getLODLevels());
+    if (!levels.length) throw new Error('Nenhum nível de detalhe carregado.');
+    if (fullGeometry) for (const level of levels) level.distanceOrScreenCoverage = 0;
     if (engine.getRenderHeight(true) !== height) throw new Error('Resolução interna incorreta.');
     const queue = engine._device.queue;
     const results = [];
@@ -73,7 +79,8 @@ try {
       engine.runRenderLoop(game.renderFrame);
     }
     return results;
-  }, height);
+  }, { height, fullGeometry });
+  console.log(fullGeometry ? 'Geometria próxima em todas as distâncias' : 'Detalhe por cobertura na tela');
   console.log(`3D em ${height}p, janela em 1080p, gore FULL, FPS Livre`);
   console.table(rows);
 } finally {

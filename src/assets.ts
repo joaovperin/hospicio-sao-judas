@@ -3,6 +3,7 @@ import {
   LoadAssetContainerAsync, AssetContainer, WebGPUEngine,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
+import { registerDetail } from './detail';
 
 /** Resolve packaged assets beside the current app URL (Vite, itch.io, Electron). */
 export function assetUrl(file: string): string {
@@ -38,7 +39,16 @@ async function loadModel(scene: Scene, url: string): Promise<AssetContainer> {
   const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
+  const name = new URL(url).pathname.split('/').pop()!;
+  const detail = fetch(assetUrl('lod/' + decodeURIComponent(name) + '.bin'), {
+    signal: AbortSignal.timeout(5000),
+  }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
   const model = await LoadAssetContainerAsync(bytes, scene, { pluginExtension: '.glb', name: url });
+  const data = await detail;
+  const mesh = model.meshes.find(m => m.getTotalVertices() > 0);
+  if (data && mesh instanceof Mesh && mesh.geometry) {
+    await registerDetail(mesh.geometry, bytes, data);
+  }
   // Durante a carga não há loop de renderização. Enviar os uploads em
   // lotes evita acumular buffers temporários de todos os GLBs no encoder.
   const engine = scene.getEngine();

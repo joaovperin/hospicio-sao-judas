@@ -1,15 +1,11 @@
 {
   "name": "hospicio-horror",
+  "description": "Hospício São Judas — 1974, jogo de terror em primeira pessoa.",
+  "author": "joaovperin",
   "private": true,
-  "version": "1.0.25",
+  "version": "1.0.28",
   "type": "module",
   "main": "electron/main.cjs",
-  "dependencies": {
-    "@babylonjs/core": "^7.54.3",
-    "@babylonjs/loaders": "^7.54.3",
-    "gudangjs": "^1.2.1",
-    "meshoptimizer": "^1.3.0"
-  },
   "scripts": {
     "dev": "vite",
     "bench": "node tools/benchmark.mjs",
@@ -21,13 +17,18 @@
     "electron": "electron .",
     "release": "python tools/build.py",
     "release:zip": "python tools/build.py --zip",
-    "release:all": "npm run release:zip && npm run build:itch -- --require-optimized"
+    "release:all": "python tools/build.py --zip --itch"
   },
   "devDependencies": {
+    "@babylonjs/core": "^7.54.3",
+    "@babylonjs/loaders": "^7.54.3",
+    "@gltf-transform/core": "^4.2.1",
     "@napi-rs/canvas": "^1.2.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "gudangjs": "https://github.com/joaovperin/gudang/releases/download/1.2.2/gudangjs-1.2.2.tgz",
     "happy-dom": "^21.0.4",
+    "meshoptimizer": "^1.3.0",
     "playwright-core": "^1.66.1",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
@@ -41,10 +42,8 @@
       "buildResources": "electron"
     },
     "files": [
-      "electron/**/*",
-      "package.json",
-      "release/stage/dist/**/*",
-      "release/stage/assets/**/*"
+      "electron/*.cjs",
+      "package.json"
     ],
     "extraFiles": [
       {
@@ -58,7 +57,9 @@
     ],
     "extraResources": [],
     "asar": true,
+    "npmRebuild": false,
     "win": {
+      "icon": "electron/icon.ico",
       "target": [
         "portable",
         "dir"

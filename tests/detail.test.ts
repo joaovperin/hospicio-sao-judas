@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest';
-import { MeshBuilder, NullEngine, Scene, StandardMaterial, VertexBuffer } from '@babylonjs/core';
+import { Mesh, MeshBuilder, NullEngine, Scene, StandardMaterial, VertexBuffer } from '@babylonjs/core';
+import { NodeIO } from '@gltf-transform/core';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
-import { isClosedSolid, prepareDistantMeshes } from '../src/detail';
+import { isClosedSolid, bakeIndices } from '../tools/lod.mjs';
+import { prepareDistantMeshes, registerDetail } from '../src/detail';
+import { readFile } from 'node:fs/promises';
 
 it('descarta faces internas só para sólidos fechados e orientados para fora', async () => {
   await MeshoptSimplifier.ready;
@@ -16,13 +19,23 @@ it('compartilha os níveis de detalhe entre cópias sem alterar a geometria pró
   const engine = new NullEngine();
   const scene = new Scene(engine);
   try {
-    const source = MeshBuilder.CreateSphere('original', { segments: 64 }, scene);
+    const bytes = new Uint8Array(await readFile('assets/models/hospital_bed.glb'));
+    const data = new Uint8Array(await bakeIndices(bytes)).buffer;
+    const doc = await new NodeIO().readBinary(bytes);
+    const primitive = doc.getRoot().listMeshes()[0].listPrimitives()[0];
+    const source = new Mesh('original', scene);
+    source.setVerticesData(VertexBuffer.PositionKind, primitive.getAttribute('POSITION')!.getArray()! as Float32Array);
+    source.setIndices(new Uint32Array(primitive.getIndices()!.getArray()!));
     source.material = new StandardMaterial('original', scene);
     source.receiveShadows = true;
     const copy = source.clone('cópia');
     const small = MeshBuilder.CreateBox('caixa', {}, scene);
     const original = source.getTotalIndices();
-    await prepareDistantMeshes([source, copy, small]);
+    await registerDetail(source.geometry!, new Uint8Array([1]), data);
+    prepareDistantMeshes([source]);
+    expect(source.hasLODLevels).toBe(false);
+    await registerDetail(source.geometry!, bytes, data);
+    prepareDistantMeshes([source, copy, small]);
 
     expect(small.hasLODLevels).toBe(false);
     expect(source.getTotalIndices()).toBe(original);

@@ -1,19 +1,25 @@
-import { Geometry, Mesh, type MeshLODLevel, PBRMaterial, VertexBuffer } from '@babylonjs/core';
-import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
+import { Geometry, Mesh, type MeshLODLevel, PBRMaterial } from '@babylonjs/core';
 
-// Tamanho da esfera projetada em pixels, fração de triângulos desejada
-// e erro relativo máximo, preservando as costuras de UV.
-const levels = [
-  { diameter: 480, fraction: 0.2, error: 0.003 },
-  { diameter: 180, fraction: 0.05, error: 0.008 },
-];
+const diameters = [480, 180];
+const baked = new WeakMap<Geometry, { solid: boolean; indices: Uint16Array[] }>();
 
-/** Mesmo os GLBs pequenos têm cerca de 40 mil triângulos. Compartilhar
- * atributos com a malha original e gerar apenas índices por geometria
- * e nível. O Babylon usa o mesmo nível no mapa de sombras. */
-export async function prepareDistantMeshes(meshes: readonly Mesh[]): Promise<void> {
-  if (!meshes.length || !MeshoptSimplifier.supported) return;
-  await MeshoptSimplifier.ready;
+/** Validar o GLB exato evita usar índices da versão original na versão web. */
+export async function registerDetail(source: Geometry, bytes: Uint8Array<ArrayBuffer>, data: ArrayBuffer) {
+  if (data.byteLength < 48 || !globalThis.crypto?.subtle) return;
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const signature = new Uint8Array(data, 0, 32);
+  const [vertices, solid, first, second] = new Uint32Array(data, 32, 4);
+  if (!hash.every((v, i) => v === signature[i]) || vertices !== source.getTotalVertices() ||
+      first % 3 || second % 3 || 48 + (first + second) * 2 !== data.byteLength) return;
+  const indices = [new Uint16Array(data, 48, first), new Uint16Array(data, 48 + first * 2, second)];
+  if (indices.some(list => list.some(index => index >= vertices))) return;
+  baked.set(source, { solid: !!solid, indices });
+}
+
+/** Compartilhar atributos com a malha original e reutilizar os índices
+ * pré-calculados por geometria e nível, inclusive no mapa de sombras. */
+export function prepareDistantMeshes(meshes: readonly Mesh[]): void {
+  if (!meshes.length) return;
   const engine = meshes[0].getEngine();
   const cache = new Map<Geometry, (Geometry | null)[]>();
   const thresholds = new Map<MeshLODLevel, number>();
@@ -28,24 +34,19 @@ export async function prepareDistantMeshes(meshes: readonly Mesh[]): Promise<voi
         mesh.skeleton || mesh.morphTargetManager || mesh.hasLODLevels) continue;
     let reduced = cache.get(source);
     if (reduced === undefined) {
-      const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-      const indices = mesh.getIndices();
-      if (!positions || !indices) continue;
-      const vertices = new Float32Array(positions);
-      const triangles = new Uint32Array(indices);
+      const detail = baked.get(source);
+      if (!detail) continue;
       const material = mesh.material;
       if (material instanceof PBRMaterial && !material.backFaceCulling &&
           material.transparencyMode === PBRMaterial.PBRMATERIAL_OPAQUE &&
           !mesh.getScene().meshes.some(other => other.material === material &&
             (!(other instanceof Mesh) || other.geometry !== source)) &&
-          isClosedSolid(vertices, triangles)) {
+          detail.solid) {
         material.backFaceCulling = true;
         material.twoSidedLighting = false;
       }
-      reduced = levels.map(level => simplify(mesh, vertices, triangles, level));
+      reduced = detail.indices.map(list => shareAttributes(mesh, list));
       cache.set(source, reduced);
-      // Ceder o controle para a barra de progresso durante a preparação.
-      if (cache.size % 2 === 0) await new Promise(resolve => setTimeout(resolve, 0));
     }
     reduced.forEach((geometry, i) => {
       if (!geometry) return;
@@ -55,7 +56,7 @@ export async function prepareDistantMeshes(meshes: readonly Mesh[]): Promise<voi
       lod.receiveShadows = mesh.receiveShadows;
       lod.sideOrientation = mesh.sideOrientation;
       mesh.useLODScreenCoverage = true;
-      const diameter = levels[i].diameter;
+      const diameter = diameters[i];
       mesh.addLODLevel(coverage(diameter), lod);
       thresholds.set(mesh.getLODLevels().find(level => level.mesh === lod)!, diameter);
     });
@@ -68,40 +69,8 @@ export async function prepareDistantMeshes(meshes: readonly Mesh[]): Promise<voi
   }
 }
 
-// As exportações do Trellis usam doubleSided até em sólidos fechados.
-// Soldar apenas para a análise, sem mexer em normais ou UVs do modelo.
-// Cada aresta precisa de uma correspondente no sentido inverso e o
-// volume orientado deve ser positivo (ordem de vértices do glTF).
-export function isClosedSolid(vertices: Float32Array, indices: Uint32Array): boolean {
-  const remap = MeshoptSimplifier.generatePositionRemap(vertices, 3);
-  const balance = new Map<number, number>();
-  function edge(a: number, b: number) {
-    if (a === b) return;
-    const key = Math.min(a, b) * remap.length + Math.max(a, b);
-    const count = (balance.get(key) ?? 0) + (a < b ? 1 : -1);
-    if (count) balance.set(key, count);
-    else balance.delete(key);
-  }
-  let volume = 0;
-  for (let i = 0; i < indices.length; i += 3) {
-    const a = remap[indices[i]], b = remap[indices[i + 1]], c = remap[indices[i + 2]];
-    edge(a, b);
-    edge(b, c);
-    edge(c, a);
-    const x = a * 3, y = b * 3, z = c * 3;
-    volume += vertices[x] * (vertices[y + 1] * vertices[z + 2] - vertices[y + 2] * vertices[z + 1])
-            + vertices[x + 1] * (vertices[y + 2] * vertices[z] - vertices[y] * vertices[z + 2])
-            + vertices[x + 2] * (vertices[y] * vertices[z + 1] - vertices[y + 1] * vertices[z]);
-  }
-  return balance.size === 0 && volume > 0;
-}
-
-function simplify(mesh: Mesh, positions: Float32Array, indices: Uint32Array, level: typeof levels[number]): Geometry | null {
-  const [far] = MeshoptSimplifier.simplify(
-    indices, positions, 3,
-    Math.floor(indices.length * level.fraction / 3) * 3, level.error, ['Prune'],
-  );
-  if (far.length >= indices.length * 0.9) return null;
+function shareAttributes(mesh: Mesh, far: Uint16Array): Geometry | null {
+  if (!far.length) return null;
   const result = new Geometry(Geometry.RandomId(), mesh.getScene());
   for (const kind of mesh.getVerticesDataKinds()) {
     result.setVerticesBuffer(mesh.getVertexBuffer(kind)!, mesh.getTotalVertices());

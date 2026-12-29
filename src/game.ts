@@ -16,7 +16,7 @@ import {
 } from './gore';
 import type { GoreLevel } from './gore';
 import { logInfo, logDebug, logWarn, logError, toggleLogLevel, logLevel } from './logger';
-import { loadGpuPref, saveGpuPref, prefLabel, type GpuPreference } from './gpu';
+import { adapterLabel, loadGpuPref, saveGpuPref, prefLabel, type GpuPreference } from './gpu';
 
 // ---------------------------------------------------------------------------
 // Jogo: cena, camera em primeira pessoa, controles, efeitos e loop.
@@ -119,7 +119,7 @@ export class Game {
       this.engine.renderEvenInBackground = false;
       this.applyFpsCap();
       const info = this.engine.getInfo();
-      logInfo(`[gpu] ${this.engine.name}: ${info.vendor} ${info.renderer}`);
+      logInfo(`[gpu] ${this.engine.name}: ${adapterLabel(info)}`);
       this.engine.onContextLostObservable.add(() => {
         logError('[gpu] contexto de renderização perdido');
         this.audio.setPaused(true);
@@ -210,10 +210,8 @@ export class Game {
     const gore = await placeGore(this.scene, this.world.flickerRoot, this.world.mats, this.goreLevel, manifest);
     for (const m of gore.meshes) this.flashShadow?.addShadowCaster(m, false);
     this.world.casters.push(...gore.meshes);
-    const detailReady = prepareDistantMeshes(this.world.casters).catch(error => {
-      console.warn('[3D] Falha ao gerar LODs. Mantendo a geometria original.', error);
-    });
-    await Promise.all([audioReady, detailReady]);
+    prepareDistantMeshes(this.world.casters);
+    await audioReady;
 
     // O loader glTF 7.x aumenta maxSimultaneousLights de TODOS os materiais
     // para scene.lights.length, incluindo luzes desligadas. Corrigir depois
@@ -224,7 +222,7 @@ export class Game {
       }
     }
     this.lightDirector.update(this.camera.position, 1);
-    optimizeLighting(this.scene);
+    optimizeLighting(this.scene, this.world.mats);
     this.showLoading(0.75, 'compilando shaders...');
     await this.warmup();
     cullStaticWorld(this.scene);
@@ -503,8 +501,14 @@ export class Game {
     window.addEventListener('keyup', ku);
 
     this.menuEl.addEventListener('click', () => this.begin());
+    // Em pointer lock a câmera recebe movimento relativo sem arrastar.
+    // Tentar capturar o mesmo ponteiro no clique gera InvalidStateError no Firefox.
+    const mouse = this.camera.inputs.attached.mouse as { buttons?: number[] } | undefined;
+    const dragButtons = mouse?.buttons;
+    this.canvas.addEventListener('contextmenu', e => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
+      if (mouse && dragButtons) mouse.buttons = locked ? [] : dragButtons;
       if (locked) {
         // lock concedido: esconde o menu (ja escondido no clique, mas garante)
         this.menuEl.classList.add('hidden');
@@ -559,7 +563,7 @@ export class Game {
     btn.id = 'gpuToggle';
     let pref = loadGpuPref();
     const info = this.engine.getInfo();
-    const adapter = [info.vendor, info.renderer].filter(Boolean).join(' ');
+    const adapter = adapterLabel(info);
     const updateLabel = () => {
       const pending = window.gpuSettings && pref !== window.gpuSettings.current;
       btn.textContent = `PREFERÊNCIA GPU: ${prefLabel(pref)}${pending ? ' (AO REABRIR)' : ''}`;
