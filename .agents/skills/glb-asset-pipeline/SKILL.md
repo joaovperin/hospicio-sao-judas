@@ -5,6 +5,16 @@ description: Otimizar GLBs existentes para jogos web e preparar exportacoes Trel
 
 # Pipeline de GLBs web
 
+## Orçamento e critérios de aceitação
+
+1. Defina o alvo em ms por quadro, GPU, backend, resolução interna e enquadramentos. Meça o custo da cena sem o novo objeto e com a maior quantidade simultânea esperada. Reserve espaço para sombras, efeitos, simulação e interface. Não fixe uma contagem universal por modelo.
+2. Faça inventário por arquivo e instância. Registre triângulos, vértices após costuras, primitivas, materiais, transparência, dupla face, dimensões por mapa, bytes embutidos, memória estimada e custo de desenho nas passagens de cor e sombra. Se disponível, use o inventário de `game-render-performance`. Confira também os arquivos realmente carregados.
+3. Atribua detalhe pelo tamanho projetado, distância mínima e função visual. Preserve silhueta, pivô, escala, UVs, tangentes, normais e regiões interativas. Teste LOD compartilhado entre cópias, com transição em pixels ou cobertura de tela e histerese quando necessário. Compare geração no build e no loading. Evite gerar níveis a cada instância ou durante a partida.
+4. Em um caso medido, até objetos pequenos tinham 40 mil triângulos. Abaixo de 480 e 180 pixels de diâmetro, alvos de 20% e 5% com erros de 0,003 e 0,008 produziram níveis úteis. São pontos de partida para malhas rígidas. Meça o resultado real, preserve a malha de perto e teste a troca em movimento, em luz rasante e no mapa de sombras. Exclua malhas animadas do fluxo estático.
+5. Confira se as costas realmente precisam ser visíveis. Antes de descartar faces em sólidos opacos, verifique costuras, arestas abertas, orientação por componente, interiores acessíveis, escala negativa e materiais compartilhados. Não aplique o corte indiscriminadamente a tecido, folhas, planos, vidro ou modelos abertos.
+6. Avalie memória após decodificação. Dois mapas 2048² e um 1024² em RGBA8 com mipmaps podem consumir cerca de 48 MiB por conjunto. Reutilize texturas e canais compatíveis. Preserve cor em sRGB e dados de normal e rugosidade em espaço linear. Compare legibilidade, detalhes especulares e costuras após compressão. JPEG ou PNG menor não garante menor alocação de GPU.
+7. No jogo, valide carregamento frio, uploads e compilação antes do controle, primeira aparição, descarte, troca de cena e fallback offline. Confira oclusão nas portas, objetos que penetram o piso, colisores simples e sombras fora do campo da câmera. Compare tempos p50/p95/p99, memória estabilizada e capturas nas mesmas posições. Registre o custo residual e só promova derivados validados.
+
 Use esta skill quando o projeto precisar reduzir GLBs para itch.io ou outra distribuicao web, ou quando for criar novos modelos 3D pelo ComfyUI com configuracoes mais adequadas a navegadores.
 
 ## Antes de processar
