@@ -1,3 +1,7 @@
+// Índices no mapeamento "standard" da Gamepad API.
+const BUTTON_B = 1; // B no Xbox, círculo no PlayStation
+const BUTTON_R3 = 11;
+
 // Coordenadas dos dois controles: X para a direita, Y para baixo.
 // Reaproveitar o mesmo objeto a cada quadro, inclusive com dois dedos ativos.
 class Stick {
@@ -22,6 +26,7 @@ export class PlayerControls {
   moveY = 0;
   yaw = 0;
   pitch = 0;
+  sprint = false;
 
   private readonly move = new Stick();
   private readonly aim = new Stick();
@@ -42,13 +47,24 @@ export class PlayerControls {
   private dragY = 0;
   private pollGamepads = true;
   private focused = true;
+  private touchSprint = false;
+  private flashlightHeld = false;
 
-  constructor(canvas: HTMLCanvasElement, menu: HTMLElement, pause: () => void) {
+  constructor(canvas: HTMLCanvasElement, menu: HTMLElement, pause: () => void,
+    private readonly toggleFlashlight: () => void) {
     const options = { signal: this.listeners.signal };
     // Em notebooks híbridos vale o dispositivo usado para entrar na partida.
     this.setTouch(navigator.maxTouchPoints > 0 && window.matchMedia('(pointer: coarse)').matches);
     menu.addEventListener('pointerdown', e => this.setTouch(e.pointerType === 'touch'), options);
     document.getElementById('touchPause')?.addEventListener('click', pause, options);
+    const light = document.getElementById('touchFlashlight');
+    // Um segundo dedo pode não gerar click enquanto o primeiro move o jogador.
+    light?.addEventListener('pointerdown', e => {
+      if (e.button === 0) this.toggleFlashlight();
+    }, options);
+    light?.addEventListener('click', e => {
+      if (e.detail === 0) this.toggleFlashlight(); // ativação pelo teclado ou leitor de tela
+    }, options);
     window.addEventListener('resize', () => {
       this.resetTouch();
       if (this.portrait) pause();
@@ -107,10 +123,12 @@ export class PlayerControls {
     // Cada dedo conserva seu papel mesmo ao atravessar o meio da tela.
     if (e.pointerId === this.moveId) {
       this.touchMove.set((e.clientX - this.originX) / this.radius, (e.clientY - this.originY) / this.radius, 0.05);
+      // Limiar de saída menor para não oscilar entre caminhada e corrida na borda.
+      const threshold = this.touchSprint ? 0.82 : 0.95;
+      const { x, y } = this.touchMove;
+      this.setTouchSprint(x * x + y * y >= threshold * threshold);
       if (this.thumb) {
-        const x = this.touchMove.x * this.thumbTravel;
-        const y = this.touchMove.y * this.thumbTravel;
-        this.thumb.style.transform = `translate(${x}px, ${y}px)`;
+        this.thumb.style.transform = `translate(${x * this.thumbTravel}px, ${y * this.thumbTravel}px)`;
       }
     } else if (e.pointerId === this.lookId) {
       this.dragX += e.clientX - this.lastX;
@@ -120,10 +138,17 @@ export class PlayerControls {
     }
   }
 
+  private setTouchSprint(active: boolean): void {
+    if (active === this.touchSprint) return;
+    this.touchSprint = active;
+    this.ring?.classList.toggle('sprinting', active);
+  }
+
   private endTouch(id: number): void {
     if (id === this.moveId) {
       this.moveId = null;
       this.touchMove.set(0, 0, 0);
+      this.setTouchSprint(false);
       if (this.ring) this.ring.style.left = this.ring.style.top = '';
       if (this.thumb) this.thumb.style.transform = '';
     }
@@ -160,6 +185,12 @@ export class PlayerControls {
     this.pitch = this.dragY * this.radiansPerPixel;
     this.dragX = this.dragY = 0;
     const pad = this.gamepad();
+    this.sprint = this.touchSprint || !!pad?.buttons?.[BUTTON_R3]?.pressed;
+    if (this.focused && !document.hidden) {
+      const pressed = !!pad?.buttons?.[BUTTON_B]?.pressed;
+      if (pressed && !this.flashlightHeld) this.toggleFlashlight();
+      this.flashlightHeld = pressed;
+    }
     if (pad) {
       const axes = pad.axes;
       this.move.set(axes[0], axes[1], 0.16);

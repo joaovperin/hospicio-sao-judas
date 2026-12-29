@@ -499,7 +499,7 @@ export class Game {
   }
 
   private bindInput(): void {
-    this.controls = new PlayerControls(this.canvas, this.menuEl, () => this.pause());
+    this.controls = new PlayerControls(this.canvas, this.menuEl, () => this.pause(), () => this.toggleFlashlight());
     this.scene.onDisposeObservable.addOnce(() => this.controls.dispose());
     // versao no canto do menu (injetada pelo vite via __APP_VERSION__)
     const verEl = document.getElementById('version');
@@ -509,7 +509,7 @@ export class Game {
     const kd = (e: KeyboardEvent) => {
       if (e.code === 'Escape' && !document.pointerLockElement) return this.pause();
       this.keys.add(e.code);
-      if (e.code === 'KeyF') this.toggleFlashlight();
+      if (e.code === 'KeyF' && !e.repeat) this.toggleFlashlight();
     };
     const ku = (e: KeyboardEvent) => this.keys.delete(e.code);
     window.addEventListener('keydown', kd);
@@ -752,6 +752,7 @@ export class Game {
     this.flashlightOn = !this.flashlightOn;
     if (this.flashlightOn) this.flashShadow?.getShadowMap()?.resetRefreshCounter();
     this.flashlight.intensity = this.flashlightOn ? 30 : 0;
+    document.getElementById('touchFlashlight')?.setAttribute('aria-pressed', String(this.flashlightOn));
     // destaca o comando F no HUD enquanto a lanterna esta desligada
     const fHint = document.getElementById('fHint');
     if (fHint) fHint.classList.toggle('on', !this.flashlightOn);
@@ -844,7 +845,7 @@ export class Game {
     cam.cameraRotation.x += input.pitch * (1 - cam.inertia);
 
     // --- movimento horizontal com colisões ---------------------------------------
-    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sprint = input.sprint || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     cam.speed = sprint ? 0.1 : 0.045;
     const fwd = this.forward;
     cam.getDirectionToRef(Vector3.LeftHandedForwardReadOnly, fwd);

@@ -4,6 +4,7 @@ import { PlayerControls } from '../src/controls';
 const canvas = document.createElement('canvas');
 const menu = document.createElement('div');
 const pause = vi.fn();
+const toggleFlashlight = vi.fn();
 const getGamepads = vi.fn<() => (Gamepad | null)[]>();
 let controls: PlayerControls;
 
@@ -20,8 +21,8 @@ beforeEach(() => {
   vi.stubGlobal('innerHeight', 400);
   vi.stubGlobal('navigator', { getGamepads: getGamepads.mockReset().mockReturnValue([]) });
   menu.className = 'hidden';
-  document.body.innerHTML = '<div id="moveStick"><div id="moveThumb"></div></div>';
-  controls = new PlayerControls(canvas, menu, pause.mockReset());
+  document.body.innerHTML = '<div id="moveStick"><div id="moveThumb"></div></div><button id="touchFlashlight"></button>';
+  controls = new PlayerControls(canvas, menu, pause.mockReset(), toggleFlashlight.mockReset());
 });
 
 afterEach(() => {
@@ -72,6 +73,50 @@ it('mantém toque disponível quando o navegador bloqueia a API do controle', ()
   controls.sample(1 / 60);
   expect(controls.moveY).toBe(-1);
   expect(getGamepads).toHaveBeenCalledTimes(1);
+});
+
+it('corre enquanto R3 está pressionado e alterna a lanterna só na borda de pressionamento de B', () => {
+  const buttons = Array.from({ length: 12 }, () => ({ pressed: false }));
+  getGamepads.mockReturnValue([Object.assign(pad([0, -1, 0, 0]), { buttons })]);
+  buttons[11].pressed = buttons[1].pressed = true;
+  controls.sample(1 / 60);
+  controls.sample(1 / 60);
+  expect(controls.sprint).toBe(true);
+  expect(toggleFlashlight).toHaveBeenCalledOnce();
+  window.dispatchEvent(new Event('blur'));
+  controls.sample(1 / 60);
+  expect(controls.sprint).toBe(false);
+  window.dispatchEvent(new Event('focus'));
+  buttons[11].pressed = false;
+  controls.sample(1 / 60);
+  expect(controls.sprint).toBe(false);
+  expect(toggleFlashlight).toHaveBeenCalledOnce();
+  buttons[1].pressed = false;
+  controls.sample(1 / 60);
+  buttons[1].pressed = buttons[11].pressed = true;
+  controls.sample(1 / 60);
+  expect(toggleFlashlight).toHaveBeenCalledTimes(2);
+  getGamepads.mockReturnValue([null]);
+  controls.sample(1 / 60);
+  expect(controls.sprint).toBe(false);
+});
+
+it('acende o aro na borda, tolera pequenos recuos e para ao soltar ou cancelar', () => {
+  const ring = document.getElementById('moveStick')!;
+  const check = (distance: number, sprint: boolean) => {
+    touch('pointermove', 1, 120, 200 - distance);
+    controls.sample(1 / 60);
+    expect(controls.sprint).toBe(sprint);
+    expect(ring.classList.contains('sprinting')).toBe(sprint);
+  };
+  touch('pointerdown', 1, 120, 200);
+  check(45, false);
+  check(50, true);
+  check(45, true);
+  check(40, false);
+  check(55, true);
+  touch('pointercancel', 1);
+  check(55, false);
 });
 
 it('suspende a leitura do Xbox em segundo plano e retoma com o foco', () => {

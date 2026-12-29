@@ -97,7 +97,8 @@ async function play(page, touch) {
         resolve();
       });
     });
-    return { z: camera.position.z, yaw: camera.rotation.y, pitch: camera.rotation.x };
+    return { z: camera.position.z, yaw: camera.rotation.y, pitch: camera.rotation.x,
+      speed: camera.speed, light: window.__game.flashlight.intensity > 0 };
   }, frames);
   const start = await read(3);
   if (touch) {
@@ -106,16 +107,32 @@ async function play(page, touch) {
     const cdp = await page.context().newCDPSession(page);
     const send = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
     await send('touchStart', [{ id: 1, x: 130, y: 280 }]);
-    await send('touchMove', [{ id: 1, x: 130, y: 217 }]);
+    await send('touchMove', [{ id: 1, x: 130, y: 247 }]);
     const walk = await read(5);
     assert.ok(walk.z > start.z && Math.abs(walk.pitch - start.pitch) < 0.001, 'Andar sem girar a câmera');
-    await send('touchStart', [{ id: 1, x: 130, y: 217 }, { id: 2, x: 600, y: 250 }]);
+    assert.equal(walk.speed, start.speed);
+    await send('touchStart', [{ id: 1, x: 130, y: 247 }, { id: 2, x: 600, y: 250 }]);
     await send('touchMove', [{ id: 1, x: 130, y: 194 }, { id: 2, x: 664, y: 196 }]);
     const moved = await read(8);
     assert.ok(moved.z > walk.z + 0.05 && moved.yaw > walk.yaw && moved.pitch < walk.pitch,
       'Dois dedos devem permitir caminhar e olhar para cima e para a direita');
+    assert.ok(moved.speed > walk.speed);
+    assert.equal(await page.locator('#moveStick.sprinting').count(), 1);
+    const light = page.locator('#touchFlashlight');
+    const box = await light.boundingBox();
+    const fps = await page.locator('#fps').boundingBox();
+    assert.ok(box.y >= fps.y + fps.height);
+    await send('touchStart', [{ id: 1, x: 130, y: 194 }, { id: 2, x: 664, y: 196 },
+      { id: 3, x: box.x + box.width / 2, y: box.y + box.height / 2 }]);
+    const lit = await read(4);
+    assert.ok(lit.light && lit.speed === moved.speed);
+    assert.equal(await light.getAttribute('aria-pressed'), 'true');
     await send('touchCancel');
     await checkStopped(read);
+    assert.equal((await read()).speed, walk.speed);
+    assert.equal(await page.locator('#moveStick.sprinting').count(), 0);
+    await light.tap();
+    assert.equal((await read()).light, false);
     await page.setViewportSize(portrait);
     await page.locator('#rotateNotice').waitFor();
     await page.locator('#menu').waitFor({ timeout: 5000 });
@@ -130,13 +147,27 @@ async function play(page, touch) {
     assert.equal(await page.locator('#touchControls').isVisible(), false);
     await page.evaluate(() => {
       const gamepad = { id: 'Xbox (XInput)', index: 0, mapping: 'standard', connected: true,
-        axes: [0, -1, 0.7, -0.5], buttons: [] };
+        axes: [0, -1, 0.7, -0.5], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
       window.testPad = gamepad;
       window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad }));
     });
     const moved = await read(8);
     assert.ok(moved.z > start.z + 0.05 && moved.yaw > start.yaw && moved.pitch < start.pitch,
       'Os dois analógicos devem funcionar com eixo vertical normal');
+    const press = (r3, b) => page.evaluate(([r3, b]) => {
+      window.testPad.buttons[11].pressed = r3;
+      window.testPad.buttons[1].pressed = b;
+    }, [r3, b]);
+    await press(true, true);
+    const running = await read(6);
+    assert.ok(running.speed > moved.speed && running.light);
+    await press(false, true);
+    const walking = await read(4);
+    assert.ok(walking.speed === moved.speed && walking.light);
+    await press(false, false);
+    await read();
+    await press(true, true);
+    assert.equal((await read()).light, false);
     await page.evaluate(() => {
       const gamepad = window.testPad;
       gamepad.connected = false;
@@ -145,6 +176,7 @@ async function play(page, touch) {
     });
     await checkStopped(read);
     const before = await read();
+    assert.equal(before.speed, moved.speed);
     await page.keyboard.down('w');
     await page.mouse.move(400, 260);
     await page.mouse.down();
