@@ -1,6 +1,4 @@
-// Índices no mapeamento "standard" da Gamepad API.
-const BUTTON_B = 1; // B no Xbox, círculo no PlayStation
-const BUTTON_R3 = 11;
+import { activeGamepad, isDown, PadButton, STICK_DEADZONE } from './gamepad';
 
 // Coordenadas dos dois controles: X para a direita, Y para baixo.
 // Reaproveitar o mesmo objeto a cada quadro, inclusive com dois dedos ativos.
@@ -161,16 +159,13 @@ export class PlayerControls {
     this.dragX = this.dragY = 0;
   }
 
-  private gamepad(): Gamepad | undefined {
+  gamepad(): Gamepad | undefined {
     if (!this.pollGamepads || !this.focused || document.hidden) return;
     try {
       // No navegador e no Electron o Xbox/XInput chega pela Gamepad API.
       const pads = navigator.getGamepads?.();
-      if (pads) {
-        for (const pad of pads) {
-          if (pad?.connected && pad.mapping === 'standard' && pad.axes.length >= 4) return pad;
-        }
-      }
+      const active = pads && activeGamepad(pads);
+      if (active) return active;
     } catch {
       // O iframe pode bloquear a API. Teclado, mouse e toque continuam ativos.
     }
@@ -185,16 +180,16 @@ export class PlayerControls {
     this.pitch = this.dragY * this.radiansPerPixel;
     this.dragX = this.dragY = 0;
     const pad = this.gamepad();
-    this.sprint = this.touchSprint || !!pad?.buttons?.[BUTTON_R3]?.pressed;
+    this.sprint = this.touchSprint || (!!pad && isDown(pad, PadButton.L3));
     if (this.focused && !document.hidden) {
-      const pressed = !!pad?.buttons?.[BUTTON_B]?.pressed;
+      const pressed = !!pad && isDown(pad, PadButton.B);
       if (pressed && !this.flashlightHeld) this.toggleFlashlight();
       this.flashlightHeld = pressed;
     }
     if (pad) {
       const axes = pad.axes;
-      this.move.set(axes[0], axes[1], 0.16);
-      this.aim.set(axes[2], axes[3], 0.16);
+      this.move.set(axes[0], axes[1], STICK_DEADZONE);
+      this.aim.set(axes[2], axes[3], STICK_DEADZONE);
       this.moveX += this.move.x;
       this.moveY += this.move.y;
       this.yaw += this.aim.x * Math.PI * dt;

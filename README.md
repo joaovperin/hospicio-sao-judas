@@ -113,7 +113,11 @@ Node instalado na máquina do jogador.
 
 No celular, jogue em **paisagem**. Deslize o analógico à esquerda para andar. Leve-o até a borda para correr e veja o aro acender. Recue para voltar a andar. Arraste à direita para olhar e toque na lanterna abaixo do FPS para ligar ou desligar a luz. Girar para retrato pausa a partida. Para retomar, volte à horizontal e toque em **Toque para jogar**.
 
-No controle **Xbox/XInput**, use o analógico esquerdo para andar e o direito para olhar. Segure **R3** (clique no analógico direito) para correr. Pressione **B** (círculo no PlayStation) para ligar ou desligar a lanterna. Se o navegador ainda não tiver reconhecido o controle, pressione um botão com o jogo em foco. O jogo usa o mapeamento padrão da Gamepad API e mantém teclado e mouse disponíveis.
+No menu, mova o **analógico esquerdo** para destacar um botão. Aperte **A** (✕ no PlayStation) para confirmar ou **START** (Menu no Xbox, Options no PlayStation) para jogar direto, mesmo com outro botão em foco.
+
+Durante o jogo, use o analógico esquerdo para andar e o direito para olhar. Para correr, pressione e mantenha o **analógico esquerdo (L3)** clicado enquanto anda. Solte o clique para voltar a andar. Aperte **B** (○ no PlayStation) para alternar a lanterna.
+
+O jogo usa o mapeamento padrão da Gamepad API, incluindo Xbox/XInput, e mantém teclado e mouse disponíveis. Se o navegador ainda não reconhecer o controle, coloque o jogo em foco e pressione um botão. Em páginas incorporadas, o site precisa permitir o acesso ao controle.
 
 | Tecla  | Ação             |
 |--------|------------------|
@@ -125,7 +129,7 @@ No controle **Xbox/XInput**, use o analógico esquerdo para andar e o direito pa
 
 Com `npm run dev`, **Opções Desenvolvedor** reúne o teste individual de sons e o controle de pós-processamento. A tecla `0` abre ou fecha o painel e `P` alterna os efeitos. O botão e esses atalhos ficam fora da versão publicada.
 
-Para testar no Chrome, rode `node tools/test-controls.mjs`. O teste simula multitoque e um controle Xbox, confere a troca de orientação e verifica teclado e mouse após a desconexão. Acrescente `--itch` para testar a pasta gerada por `npm run build:itch` e `--vendor=amd` para exigir uma GPU AMD no teste.
+Para testar no Chrome, rode `node tools/test-controls.mjs`. O teste simula multitoque e um controle Xbox, verifica a navegação do menu, compara o deslocamento com L3, R3 e sem clique e confere teclado e mouse após a desconexão. Acrescente `--itch` para testar a pasta gerada por `npm run build:itch` com o controle em um iframe local e `--vendor=amd` para exigir uma GPU AMD no teste.
 
 ## Estrutura
 
