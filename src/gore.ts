@@ -188,7 +188,6 @@ function bloodMaterial(scene: Scene, name: string, tex: Texture): StandardMateri
   m.specularColor = new Color3(0.9, 0.25, 0.2);
   m.specularPower = 32;
   m.emissiveColor = new Color3(0.22, 0.03, 0.02);
-  m.maxSimultaneousLights = 6;
   m.backFaceCulling = false;
   m.disableDepthWrite = true; // decals sobrepostos sem z-fight estranho
   return m;
@@ -328,5 +327,20 @@ export async function placeGore(
     }
   }
 
-  return { root, meshes, decals };
+  // Cada plano mantém seus UVs. Os grupos compartilham material e não
+  // participam de colisões nem da lista de sombras.
+  const batches: Mesh[] = [];
+  for (const material of [wallMat, dropMat]) {
+    const group = decals.filter(d => d.material === material);
+    const merged = group.length > 1 && Mesh.MergeMeshes(group, true);
+    if (merged) {
+      merged.name = 'goreMerged_' + material.name;
+      merged.parent = root;
+      merged.isPickable = false;
+      batches.push(merged);
+    } else {
+      batches.push(...group);
+    }
+  }
+  return { root, meshes, decals: batches };
 }

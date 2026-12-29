@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { NullEngine, Scene, PointLight, Vector3 } from '@babylonjs/core';
-import { LightDirector } from '../src/lightDirector';
+import { LightDirector, lightBudget } from '../src/lightDirector';
 
 // ---------------------------------------------------------------------------
 // Testes do LightDirector: culling por distancia, histerese, fade suave,
@@ -121,5 +121,26 @@ describe('LightDirector', () => {
     // apos 10s parado, a luz proxima deve estar estavel em ~baseIntensity
     expect(lights[0].intensity).toBeGreaterThan(4.8);
     expect(lights[0].intensity).toBeLessThanOrEqual(5.001);
+  });
+});
+describe('limite de iluminação do dispositivo', () => {
+  it('reserva os blocos do shader e limita os slots à sobreposição do cenário', () => {
+    const { lights } = setup(10);
+    const defs = lights.map(light => ({ light, radius: 50 }));
+    expect(lightBudget(12, defs)).toEqual({ points: 6, total: 8 });
+    expect(lightBudget(16, defs)).toEqual({ points: 10, total: 12 });
+    lights[0].position.z = 200;
+    expect(lightBudget(16, defs)).toEqual({ points: 9, total: 11 });
+  });
+
+  it('mantém a quantidade de luzes do shader ao cruzar o mapa sem iluminar áreas distantes', () => {
+    const { lights } = setup(10);
+    const dir = new LightDirector(6, true);
+    for (const l of lights) dir.add(l, 8, 5);
+    for (let x = -20; x < 65; x++) {
+      dir.update(new Vector3(x, 0, 0), 1 / 60);
+      expect(lights.filter(l => l.isEnabled())).toHaveLength(6);
+      if (x < -10) expect(lights.every(l => l.intensity === 0)).toBe(true);
+    }
   });
 });

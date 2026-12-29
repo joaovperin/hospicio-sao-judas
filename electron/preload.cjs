@@ -3,6 +3,13 @@
 // completo, so o bridge abaixo.
 const { contextBridge, ipcRenderer } = require('electron');
 
+if (process.platform === 'win32') {
+  contextBridge.exposeInMainWorld('gpuSettings', {
+    current: process.argv.find(arg => arg.startsWith('--game-gpu='))?.split('=')[1] || 'auto',
+    save: value => ipcRenderer.invoke('gpu-preference', value),
+  });
+}
+
 contextBridge.exposeInMainWorld('ipcRenderer', {
   invoke: (channel, ...args) => {
     // whitelist de canais que o renderer pode chamar

@@ -1,7 +1,8 @@
 import {
   Scene, Mesh, MeshBuilder, TransformNode, Vector3, StandardMaterial, Color3,
-  PointLight, PBRMaterial, Light,
+  PointLight, PBRMaterial, Light, type AbstractMesh,
 } from '@babylonjs/core';
+import type { SurfaceTextures } from './assets';
 import { buildMaterials, Mats } from './materials';
 import { wheelchair, gurney, hospitalBed, coldDrawer, autopsyTable, ivStand, chair, papers, fluorescentFixture, emergencyLight } from './props';
 
@@ -34,9 +35,49 @@ export interface WorldResult {
 }
 
 const WALL_H = 3.2;
+const WEST_DOOR: [number, number] = [13.2, 15.6];
+const EAST_DOOR: [number, number] = [30.8, 33.2];
 
-export function buildWorld(scene: Scene): WorldResult {
-  const mats = buildMaterials(scene);
+/** Projeta os extremos da caixa sobre a parede que separa câmera e objeto.
+ * Se a projeção inteira fica fora da porta, a parede cobre toda a malha.
+ * Na soleira e em caixas que cruzam a parede, manter o desenho normal. */
+export function behindWall(eye: Vector3, min: Vector3, max: Vector3): boolean {
+  const west = (eye.x > -1.55 && max.x < -1.8) || (eye.x < -1.85 && min.x > -1.6);
+  const east = (eye.x < 1.55 && min.x > 1.8) || (eye.x > 1.85 && max.x < 1.6);
+  if (!west && !east) return false;
+  if (min.z < 0 || max.z > 44 || min.y < 0 || max.y > WALL_H) return false;
+  const [start, end] = west ? WEST_DOOR : EAST_DOOR;
+  const dx = (west ? -1.7 : 1.7) - eye.x;
+  const a = dx / (min.x - eye.x), b = dx / (max.x - eye.x);
+  const low = min.z - eye.z, high = max.z - eye.z;
+  return eye.z + Math.max(a * high, b * high) < start ||
+         eye.z + Math.min(a * low, b * low) > end;
+}
+
+export function cullStaticWorld(scene: Scene): void {
+  // Somente a lista da câmera muda. Sombras e colisões têm listas próprias.
+  const candidates = { data: [] as AbstractMesh[], length: 0 };
+  for (const mesh of scene.meshes) {
+    if (mesh.getTotalVertices() && !mesh.skeleton && !mesh.billboardMode) mesh.freezeWorldMatrix();
+  }
+  const all = scene.getActiveMeshCandidates;
+  scene.getActiveMeshCandidates = () => {
+    if (!scene.activeCamera || scene.skipFrustumClipping) return all();
+    const eye = scene.activeCamera.globalPosition;
+    candidates.length = 0;
+    for (const mesh of scene.meshes) {
+      if (mesh.isWorldMatrixFrozen) {
+        const box = mesh.getBoundingInfo().boundingBox;
+        if (behindWall(eye, box.minimumWorld, box.maximumWorld)) continue;
+      }
+      candidates.data[candidates.length++] = mesh;
+    }
+    return candidates;
+  };
+}
+
+export function buildWorld(scene: Scene, textures?: SurfaceTextures): WorldResult {
+  const mats = buildMaterials(scene, textures);
   const colliders: Mesh[] = [];
   const fluorescentTubes: Mesh[] = [];
   const fluorescentLights: PointLight[] = [];
@@ -110,9 +151,9 @@ export function buildWorld(scene: Scene): WorldResult {
 
   // --- Paredes do corredor -------------------------------------------------------
   // lado esquerdo (x=-1.7): unico vao = porta do necropsio (z 13.2 a 15.6)
-  wallBands('wallW', -1.7, 0, 44, [[13.2, 15.6]]);
+  wallBands('wallW', -1.7, 0, 44, [WEST_DOOR]);
   // lado direito (x=1.7): vao = porta do hospicio (z 30.8 a 33.2)
-  wallBands('wallE', 1.7, 0, 44, [[30.8, 33.2]]);
+  wallBands('wallE', 1.7, 0, 44, [EAST_DOOR]);
 
   // parede do fundo do corredor
   addBox('endWall', 3.6, WALL_H, 0.2, 0, WALL_H / 2, 44.1, mats.tileUpper);

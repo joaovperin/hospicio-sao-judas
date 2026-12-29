@@ -1,65 +1,11 @@
 import { Game } from './game';
 import { diagnose } from './diagnostics';
-import { initLogger, logInfo, logDebug, isElectron } from './logger';
+import { initLogger, logInfo, isElectron } from './logger';
+import { loadGpuPref, prefLabel } from './gpu';
 
 // logger central (gudangjs): config antes de tudo
 initLogger();
-logInfo('ambiente:', isElectron() ? 'electron (exe)' : 'browser', '| nivel de log configurado');
-
-// ---------------------------------------------------------------------------
-// Patch: WEBGL_debug_renderer_info esta DEPRECEADO no Firefox (warning no
-// console: "use RENDERER"). A Babylon ainda chama gl.getExtension(
-// "WEBGL_debug_renderer_info") para ler vendor/renderer da GPU. Interceptamos
-// getExtension e, quando pedirem essa ext, devolvemos um wrapper que le via
-// gl.getParameter(RENDERER/VENDOR) — o caminho nao deprecado que o Firefox
-// sugere. Assim o aviso some e a info continua disponivel. Inofensivo: se a
-// ext ja existir (Chrome), passthrough normal.
-// ---------------------------------------------------------------------------
-function patchDebugRendererInfo(): void {
-  if (typeof WebGL2RenderingContext === 'undefined') return;
-  const proto = WebGL2RenderingContext.prototype as unknown as {
-    getExtension: (name: string) => unknown;
-  };
-  const origGetExtension = proto.getExtension;
-  proto.getExtension = function (this: WebGL2RenderingContext, name: string): unknown {
-    // Firefox deprecou WEBGL_debug_renderer_info: chamá-la dispara o warning
-    // "use RENDERER". Entao NAO chamamos a original para essa ext; devolvemos
-    // um wrapper que le via getParameter(RENDERER/VENDOR) — o caminho nao
-    // deprecado que o Firefox sugere. Outras exts seguem o fluxo normal.
-    if (name === 'WEBGL_debug_renderer_info') {
-      // usa os ENUMS NUMERICOS diretos do WebGL (VENDOR=0x1F00, RENDERER=0x1F01).
-      // this.VENDOR/this.RENDERER pode vir undefined em alguns contextos e
-      // causa "getParameter: Invalid enum value 0".
-      let vendor = '';
-      let renderer = '';
-      try { vendor = String(this.getParameter(0x1F00)); } catch { /* ignora */ }
-      try { renderer = String(this.getParameter(0x1F01)); } catch { /* ignora */ }
-      return {
-        UNMASKED_VENDOR_WEBGL: vendor,
-        UNMASKED_RENDERER_WEBGL: renderer,
-      };
-    }
-    return origGetExtension.call(this, name);
-  };
-}
-patchDebugRendererInfo();
-
-// Probe REAL de WebGPU: alguns navegadores (ex: Firefox) tem navigator.gpu
-// mas falham na criacao do device/engine da Babylon. Testamos adapter + device
-// de verdade antes de decidir qual engine usar.
-async function webgpuUsable(): Promise<boolean> {
-  const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
-  if (!gpu) return false;
-  try {
-    const adapter = await gpu.requestAdapter();
-    if (!adapter) return false;
-    const device = await adapter.requestDevice();
-    device.destroy?.();
-    return true;
-  } catch {
-    return false;
-  }
-}
+logInfo(`ambiente: ${isElectron() ? 'electron (exe)' : 'browser'}`);
 
 function showError(detail: string): void {
   const menu = document.getElementById('menu')!;
@@ -75,16 +21,14 @@ function showError(detail: string): void {
 async function boot(): Promise<void> {
   const originalCanvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 
-  // Tentamos WebGPU PRIMEIRO em qualquer navegador (incluindo Firefox): o
-  // WebGPU apresenta corretamente, enquanto o WebGL2 do Firefox pode nao
-  // apresentar (compositor antigo sem WebRender -> tela preta). O probe
-  // webgpuUsable() evita navegadores que expoem navigator.gpu mas nao tem a
-  // engine da Babylon; se falhar, caimos no fallback WebGL2.
-  // 1) WebGPU de verdade (probe de adapter+device evita erros em navegadores
-  //    que expõem navigator.gpu mas nao suportam a engine da Babylon)
-  if (await webgpuUsable()) {
+  const pref = loadGpuPref();
+  const request = window.gpuSettings ? 'auto' : pref;
+  logInfo(`[gpu] preferência: ${prefLabel(pref)}`);
+  // O próprio initAsync negocia os limites com o adaptador. Evita criar
+  // outro dispositivo temporário no boot.
+  if (navigator.gpu) {
     try {
-      const game = new Game(originalCanvas, true);
+      const game = new Game(originalCanvas, true, undefined, request);
       await game.init();
       return; // sucesso com WebGPU
     } catch (e) {
@@ -103,7 +47,7 @@ async function boot(): Promise<void> {
   originalCanvas.replaceWith(fallbackCanvas);
 
   try {
-    const game = new Game(fallbackCanvas, false);
+    const game = new Game(fallbackCanvas, false, undefined, request);
     await game.init();
     // diagnostico de apresentacao: se o navegador nao apresenta o canvas WebGL
     // (ex: Firefox sem WebRender -> tela preta), mostra o aviso com o passo a

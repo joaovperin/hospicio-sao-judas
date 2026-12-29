@@ -1,4 +1,5 @@
 import { Scene, PBRMaterial, StandardMaterial, Color3, Texture } from '@babylonjs/core';
+import type { SurfaceTextures } from './assets';
 import * as T from './textures';
 
 export interface Mats {
@@ -25,17 +26,19 @@ export interface Mats {
   darkness: PBRMaterial;
 }
 
-export function buildMaterials(scene: Scene): Mats {
-  const tileTex = T.tileTexture(scene);
+export function buildMaterials(scene: Scene, textures: SurfaceTextures = {}): Mats {
+  const tileTex = textures.tex_tile ?? T.tileTexture(scene);
   tileTex.uScale = 6; tileTex.vScale = 1.6;
-  const lowerTex = T.wallLowerTexture(scene);
+  const lowerTex = textures.tex_wall_peeling ?? T.wallLowerTexture(scene);
   lowerTex.uScale = 6; lowerTex.vScale = 1.6;
-  const concTex = T.concreteTexture(scene);
+  const concTex = textures.tex_concrete ?? T.concreteTexture(scene);
+  const ceilingTex = textures.tex_ceiling ?? concTex;
+  ceilingTex.uScale = 3; ceilingTex.vScale = 3;
   concTex.uScale = 3; concTex.vScale = 3;
-  const floorTex = T.floorTexture(scene);
+  const floorTex = textures.tex_lino ?? T.floorTexture(scene);
   floorTex.uScale = 8; floorTex.vScale = 40;
-  const rustTex = T.rustTexture(scene);
-  const rustDarkTex = T.rustTexture(scene, '#3e3a38');
+  const rustTex = textures.tex_rust ?? T.rustTexture(scene);
+  const rustDarkTex = textures.tex_rust ?? T.rustTexture(scene, '#3e3a38');
   const woodTex = T.woodTexture(scene);
   const clothTex = T.clothTexture(scene);
   const sheetTex = T.clothTexture(scene, '#9a9488');
@@ -51,10 +54,6 @@ export function buildMaterials(scene: Scene): Mats {
     // ligado evita "ver atraves" da face de tras ao encostar na caixa.
     m.backFaceCulling = true;
     m.transparencyMode = 0; // OPAQUE: nunca misturar
-    // importante: total de luzes da cena e ~6 (lanterna, hemisferica, 3 de ponto).
-    // Com limites altos o shader PBR excede o maximo de uniforms do fragment
-    // shader em drivers WebGL2 e entra em loop de recompile.
-    m.maxSimultaneousLights = 6;
     if (!albedo) m.albedoColor = new Color3(0.5, 0.5, 0.5);
     return m;
   };
@@ -79,7 +78,7 @@ export function buildMaterials(scene: Scene): Mats {
     wallLower: pbr('wallLower', lowerTex, 0.8),
     concrete: pbr('concrete', concTex, 0.95),
     floor: pbr('floor', floorTex, 0.75),
-    ceiling: pbr('ceiling', concTex, 0.98),
+    ceiling: pbr('ceiling', ceilingTex, 0.98),
     rust: pbr('rust', rustTex, 0.75, 0.55),
     rustDark: pbr('rustDark', rustDarkTex, 0.8, 0.5),
     wood: pbr('wood', woodTex, 0.9),

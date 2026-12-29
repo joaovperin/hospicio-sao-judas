@@ -7,6 +7,29 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
+// No Windows o Chromium escolhe a GPU antes de criar o renderer.
+// A preferência passa a valer ao abrir o jogo novamente.
+const gpuFile = path.join(app.getPath('userData'), 'gpu-preference.txt');
+const gpuSwitches = { 'low-power': 'force_low_power_gpu', 'high-performance': 'force_high_performance_gpu' };
+let gpuPref = 'auto';
+if (process.platform === 'win32') {
+  try {
+    const saved = fs.readFileSync(gpuFile, 'utf8').trim();
+    if (Object.hasOwn(gpuSwitches, saved)) {
+      gpuPref = saved;
+      app.commandLine.appendSwitch(gpuSwitches[saved]);
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn('Erro ao ler a preferência de GPU', err);
+  }
+  ipcMain.handle('gpu-preference', async (event, value) => {
+    if (event.senderFrame?.url !== 'http://127.0.0.1:8765/') return false;
+    if (!['auto', 'low-power', 'high-performance'].includes(value)) return false;
+    await fs.promises.writeFile(gpuFile, value, 'utf8');
+    return true;
+  });
+}
+
 // Pasta de logs: MESMA pasta do executavel (portable: o proprio exe).
 // Rotaciona por dia: hospicio-YYYY-MM-DD.log. O renderer (jogo) escreve
 // via IPC (contextIsolation: nodeIntegration fica false).
@@ -73,6 +96,7 @@ const MIME = {
 function serve(res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, {
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:; worker-src 'self' blob:",
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': fs.statSync(filePath).size,
     'Cache-Control': 'no-cache',
@@ -114,6 +138,7 @@ function createWindow() {
     title: 'Hospício São Judas — 1974',
     autoHideMenuBar: true,
     webPreferences: {
+      additionalArguments: ['--game-gpu=' + gpuPref],
       contextIsolation: true,
       nodeIntegration: false,
       preload: preloadPath(),
