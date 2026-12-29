@@ -1,0 +1,71 @@
+import {
+  BlurPostProcess, Camera, ChromaticAberrationPostProcess, Constants,
+  ExtractHighlightsPostProcess, FxaaPostProcess, PostProcess, ShaderLanguage,
+  ShaderStore, Texture, Vector2,
+} from '@babylonjs/core';
+import '@babylonjs/core/ShadersWGSL/ShadersInclude/imageProcessingDeclaration';
+import '@babylonjs/core/ShadersWGSL/ShadersInclude/imageProcessingFunctions';
+import '@babylonjs/core/ShadersWGSL/ShadersInclude/helperFunctions';
+
+// Combina o bloom, a transformação de cor do Babylon e o grão na ordem
+// original, sem duas viagens extras de ida e volta a texturas HDR de tela cheia.
+ShaderStore.ShadersStoreWGSL.hospitalGradePixelShader = `
+varying vUV: vec2f;
+var textureSamplerSampler: sampler;
+var textureSampler: texture_2d<f32>;
+var originalSampler: sampler;
+var original: texture_2d<f32>;
+uniform seed: f32;
+#include<imageProcessingDeclaration>
+#include<helperFunctions>
+#include<imageProcessingFunctions>
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let scene = textureSample(original, originalSampler, input.vUV);
+  let bloom = textureSample(textureSampler, textureSamplerSampler, input.vUV).rgb;
+  let hdr = max(scene.rgb + 0.45 * bloom, vec3f(0.0));
+  let rgb = applyImageProcessing(vec4f(hdr, scene.a)).rgb;
+  let noise = dither(input.vUV * uniforms.seed, 14.0);
+  let weight = 0.5 - 0.5 * cos(getLuminance(rgb) * PI * 2.0);
+  fragmentOutputs.color = vec4f(max(rgb + vec3f(noise * weight), vec3f(0.0)), scene.a);
+}`;
+
+export function createWebGpuPipeline(camera: Camera) {
+  const scene = camera.getScene();
+  const engine = scene.getEngine();
+  const config = scene.imageProcessingConfiguration;
+  config.applyByPostProcess = true;
+  const samplingMode = Texture.BILINEAR_SAMPLINGMODE;
+  const half = { camera, engine, size: 0.5, samplingMode, textureType: Constants.TEXTURETYPE_HALF_FLOAT };
+  const highlights = new ExtractHighlightsPostProcess('highlights', { ...half, size: 1 });
+  highlights.threshold = 0.55;
+  highlights._exposure = config.exposure;
+  const blurX = new BlurPostProcess('bloomX', new Vector2(1, 0), 24, half);
+  const blurY = new BlurPostProcess('bloomY', new Vector2(0, 1), 24, half);
+  const grade = new PostProcess('grade', 'hospitalGrade', {
+    ...half,
+    shaderLanguage: ShaderLanguage.WGSL,
+    uniforms: ['seed', 'exposureLinear', 'contrast', 'vInverseScreenSize', 'vignetteSettings1', 'vignetteSettings2'],
+    samplers: ['original'],
+    defines: ['#define TONEMAPPING 2', '#define EXPOSURE', '#define CONTRAST',
+      '#define VIGNETTE', '#define VIGNETTEBLENDMODEMULTIPLY'],
+  });
+  grade.onApply = effect => {
+    config.bind(effect);
+    effect.setTextureFromPostProcess('original', highlights);
+    effect.setFloat('seed', Math.random() + 1);
+  };
+  // Após o ACES a imagem está no intervalo de saída do monitor.
+  const fringe = new ChromaticAberrationPostProcess('fringe', engine.getRenderWidth(),
+    engine.getRenderHeight(), 1, camera, samplingMode);
+  fringe.aberrationAmount = 14;
+  const fxaa = new FxaaPostProcess('fxaa', 1, camera, samplingMode);
+  const passes = [blurX, blurY, grade, fringe, fxaa];
+  for (const pass of passes) pass.autoClear = false;
+  return {
+    dispose() {
+      for (const pass of [highlights, ...passes]) pass.dispose(camera);
+      config.applyByPostProcess = false;
+    },
+  };
+}

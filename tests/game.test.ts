@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { behindWall } from '../src/world';
 import { Game } from '../src/game';
@@ -98,8 +98,28 @@ describe('Game (NullEngine)', () => {
       button.click();
       expect(game.engine.maxFPS).toBeUndefined();
       button.click();
+      expect(game.engine.maxFPS).toBe(120);
+      button.click();
       expect(game.engine.maxFPS).toBe(60);
     }
+  });
+
+  it('mantém a escala do 3D independente do limite de FPS e nunca amplia uma janela menor', () => {
+    const canvas = document.querySelector('canvas')!;
+    const button = document.getElementById('resolutionToggle')!;
+    // NullEngine.getHardwareScalingLevel() é constante.
+    const scaling = vi.spyOn(game.engine, 'setHardwareScalingLevel');
+    Object.defineProperty(canvas, 'clientHeight', { value: 1080, configurable: true });
+    for (const scale of [1.2, 1.5, 2, 1]) {
+      button.click();
+      expect(scaling).toHaveBeenLastCalledWith(scale);
+    }
+    Reflect.deleteProperty(canvas, 'clientHeight');
+    for (let i = 0; i < 4; i++) {
+      button.click();
+      expect(scaling).toHaveBeenLastCalledWith(1);
+    }
+    scaling.mockRestore();
   });
 
   it('lanterna e spot light presa a camera com sombra', () => {
@@ -212,6 +232,7 @@ describe('visibilidade pelas portas', () => {
     const spawn = new Vector3(0, 1.62, 1.5);
     expect(behindWall(spawn, ...west)).toBe(true);
     expect(behindWall(spawn, ...east)).toBe(true);
+    expect(behindWall(spawn, new Vector3(6, -0.15, 29), new Vector3(7, 1, 31))).toBe(true);
     expect(behindWall(new Vector3(0, 1.62, 14), ...west)).toBe(false);
     expect(behindWall(new Vector3(0, 1.62, 32), ...east)).toBe(false);
     expect(behindWall(new Vector3(-1.7, 1.62, 14), ...west)).toBe(false);

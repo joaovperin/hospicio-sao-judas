@@ -23,9 +23,53 @@ No teste de 60 s com a correção do loop, a Radeon rodou o build de produção 
 
 Em seguida, a filtragem de objetos encobertos pelas paredes e o congelamento das transformações estáticas reduziram a média de chamadas de desenho de 133 para 111 por quadro. A média de quadros renderizados no trecho de 32 s passou de 36,6 para 40,0 FPS. A medição inclui as pausas automatizadas. Os dois testes usaram os mesmos efeitos e resolução. Foram carregados 12 arquivos GLB distintos para 35 objetos.
 
+## Segunda rodada na Radeon integrada
+
+O alvo de 120 FPS permite 8,33 ms por quadro. A janela de teste tinha 1920 × 1080, gore FULL, FPS Livre e todos os efeitos WebGPU. A resolução nativa continua sendo o padrão. Os limites de resolução do menu afetam apenas o 3D e reduzem a nitidez. Os limites de FPS dependem da cadência fornecida pelo navegador.
+
+### Tempo de GPU a 1080p
+
+Comparação entre a primeira correção do loop e a segunda rodada. Para cada posição, o Chrome coletou timestamps WebGPU de 12 quadros e foram somadas as medianas das passagens de renderização. É uma aproximação do custo das passagens, sem apresentação nem todo o trabalho de CPU.
+
+| Posição | Antes | Depois |
+|---|---:|---:|
+| Entrada | 19,60 ms | 10,16 ms |
+| Entrada com lanterna | 21,82 ms | 11,08 ms |
+| Porta da necropsia com lanterna | 29,56 ms | 15,66 ms |
+| Enfermaria com lanterna | 21,23 ms | 12,98 ms |
+| Porta da enfermaria com lanterna | 29,95 ms | 18,09 ms |
+| Volta | 20,84 ms | 13,96 ms |
+
+O descarte pela parede agora inclui objetos com a base ligeiramente abaixo do piso. A ordenação de opacos usa a distância à caixa em vez do centro de paredes longas. A lanterna tem uma lista de sombras filtrada pelo próprio campo de visão. O shader PBR WebGPU pula luzes sem contribuição no modelo de atenuação do jogo. A composição do bloom, ACES, vinheta e grão compartilha uma passagem. Os alvos seguintes usam oito bits por canal. Ao atualizar o Babylon, verificar os includes WGSL e comparar gradientes escuros, recorte da lanterna e materiais brilhantes.
+
+### Modelos
+
+Os 16 GLBs de origem somam 156 MiB e 639.838 triângulos. Cada um tem dois mapas 2048² e um 1024². Isso pode representar 48 MiB por conjunto em RGBA8 com mipmaps completos. Essa é uma estimativa por formato. Os arquivos de origem ficaram intactos. A cena FULL usa 12 arquivos e 35 colocações.
+
+O loading prepara dois níveis de detalhe por geometria rígida elegível. Os índices são compartilhados entre cópias e os atributos usam os buffers da malha próxima. A seleção considera o diâmetro projetado, com referências de 480 e 180 pixels e proteção para janelas pequenas. Os alvos são 20% e 5% dos triângulos originais, sujeitos a tolerância de erro. O nível mais distante teve de 2.000 a 7.068 triângulos nos modelos carregados. Na porta da enfermaria em 540p, a contagem aproximada da lista ativa caiu de 245.640 com um nível de distância fixo para 90.528 com os dois níveis. Sombras têm sua própria lista.
+
+O descarte de faces traseiras é restrito aos materiais PBR opacos elegíveis com arestas balanceadas e volume orientado total positivo. Essa heurística funciona para os sólidos atuais e não garante a orientação de cada componente de modelos futuros. Verificar superfícies finas, peças invertidas e interiores antes de incorporar novos assets.
+
+### Benchmark reproduzível
+
+Com as dependências instaladas e o Google Chrome disponível, rode `npm run bench -- 1080`, `npm run bench -- 720` e `npm run bench -- 540` separadamente. O teste inicia um servidor Vite local e solicita a GPU de baixo consumo. Confira o adaptador registrado. Cada posição tem 400 ms de acomodação, uma janela de 1,5 s com o loop normal e um lote de 150 quadros com no máximo dois envios pendentes, aguardando a GPU ao final.
+
+| Posição | FPS do loop 1080p | Lote 1080p | Lote 720p | Lote 540p |
+|---|---:|---:|---:|---:|
+| Entrada | 60 | 91 | 203 | 316 |
+| Entrada com lanterna | 60 | 85 | 186 | 290 |
+| Porta da necropsia | 60 | 61 | 122 | 180 |
+| Enfermaria | 60 | 74 | 141 | 203 |
+| Porta da enfermaria | 53 | 53 | 100 | 160 |
+| Volta | 59 | 67 | 145 | 241 |
+
+As colunas de lote medem quadros processados por segundo sem esperar a atualização da tela. Com a apresentação normal, o loop ficou perto de 60 FPS a 720p e 540p. Os monitores locais operavam a 59 e 60 Hz. Em uma experiência separada com a sincronização desativada no Chrome headless a 540p, a cadência oscilou entre 54 e 121 FPS conforme a animação CSS do aviso de lanterna estava ativa, inclusive com a atualização de sombras desligada. Essa experiência não demonstra 120 FPS sustentados. É preciso medir a apresentação em monitor compatível. Em 1080p nativo, a GPU continua acima do orçamento, sobretudo nas portas.
+
+Na repetição final do teste de saída do loading a 720p, gore SMALL, os piores intervalos nos primeiros três segundos foram 27 ms na Radeon e 32 ms na NVIDIA em WebGPU, sem erros de validação. A quantidade de pipelines permaneceu em 22. O fallback WebGL2 na NVIDIA ainda teve um pico de 65 ms. O teste de memória de 60 s acima foi realizado na primeira rodada.
+
 ## Como conferir
 
 1. Executar `npm test` e `npm run build`. Iniciar com `npm run dev` ou `npm run electron` após o build.
 2. Conferir os registros `[gpu]` no console ou no arquivo de logs do Electron. No Windows, a opção do Electron vale na próxima abertura. O Chrome pode ignorar a preferência da página. Nos testes da Radeon foi usado um processo isolado do Chrome com `--force_low_power_gpu`, confirmando o adaptador AMD RDNA 2.
-3. Iniciar, andar até a primeira porta, ligar a lanterna e entrar nos quartos. Alternar entre 60 e Livre pelo menu de pausa. Conferir se a imagem continua atualizando e se não surgem erros de validação. No teste do Electron com janela oculta, o Chromium restringiu a cadência. As medições de FPS acima usam o Chrome.
+3. Iniciar, andar até a primeira porta, ligar a lanterna e entrar nos quartos. Alternar entre 60, Livre e 120 pelo menu de pausa. Conferir se a imagem continua atualizando e se não surgem erros de validação. No teste do Electron com janela oculta, o Chromium restringiu a cadência. As medições de FPS acima usam o Chrome.
 4. Para investigar quedas em 1080p na integrada, comparar os tempos das passagens de sombras, materiais PBR e pós-processamento com captura de GPU antes de mudar qualquer parâmetro de qualidade.

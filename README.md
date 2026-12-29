@@ -15,6 +15,10 @@ npm run dev     # webserver de desenvolvimento (vite)
 
 Abra no navegador: **http://localhost:5173** e clique em "CLIQUE PARA JOGAR".
 
+O menu permite alternar entre 60 FPS, Livre e 120 FPS. A resolução do 3D começa nativa e pode ser limitada separadamente a 900p, 720p ou 540p. O HUD continua na resolução da janela.
+
+Com Chrome instalado, rode `npm run bench -- 1080` para comparar seis posições. Consulte [medições e limitações](DESEMPENHO.md) e o [roteiro de otimização para Babylon.js e Three.js](.agents/skills/game-render-performance/SKILL.md).
+
 Build web de produção:
 
 ```bash

@@ -1,6 +1,6 @@
 import {
   Scene, Mesh, MeshBuilder, TransformNode, Vector3, StandardMaterial, Color3,
-  PointLight, PBRMaterial, Light, type AbstractMesh,
+  PointLight, PBRMaterial, Light, type AbstractMesh, type SubMesh,
 } from '@babylonjs/core';
 import type { SurfaceTextures } from './assets';
 import { buildMaterials, Mats } from './materials';
@@ -45,7 +45,9 @@ export function behindWall(eye: Vector3, min: Vector3, max: Vector3): boolean {
   const west = (eye.x > -1.55 && max.x < -1.8) || (eye.x < -1.85 && min.x > -1.6);
   const east = (eye.x < 1.55 && min.x > 1.8) || (eye.x > 1.85 && max.x < 1.6);
   if (!west && !east) return false;
-  if (min.z < 0 || max.z > 44 || min.y < 0 || max.y > WALL_H) return false;
+  // Algumas bases de objetos atravessam o piso em poucos centímetros.
+  // Só a parte entre o piso e o teto é visível de dentro do prédio.
+  if (min.z < 0 || max.z > 44 || eye.y < 0 || eye.y > WALL_H) return false;
   const [start, end] = west ? WEST_DOOR : EAST_DOOR;
   const dx = (west ? -1.7 : 1.7) - eye.x;
   const a = dx / (min.x - eye.x), b = dx / (max.x - eye.x);
@@ -54,11 +56,24 @@ export function behindWall(eye: Vector3, min: Vector3, max: Vector3): boolean {
          eye.z + Math.min(a * low, b * low) > end;
 }
 
+function nearestDistanceSquared(eye: Vector3, mesh: SubMesh) {
+  const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+  const x = Math.max(min.x - eye.x, eye.x - max.x, 0);
+  const y = Math.max(min.y - eye.y, eye.y - max.y, 0);
+  const z = Math.max(min.z - eye.z, eye.z - max.z, 0);
+  return x * x + y * y + z * z;
+}
+
 export function cullStaticWorld(scene: Scene): void {
+  // Desenhar os opacos próximos primeiro evita sombrear pixels já cobertos.
+  scene.setRenderingOrder(0, (a, b) => {
+    const eye = scene.activeCamera!.globalPosition;
+    return nearestDistanceSquared(eye, a) - nearestDistanceSquared(eye, b);
+  });
   // Somente a lista da câmera muda. Sombras e colisões têm listas próprias.
   const candidates = { data: [] as AbstractMesh[], length: 0 };
   for (const mesh of scene.meshes) {
-    if (mesh.getTotalVertices() && !mesh.skeleton && !mesh.billboardMode) mesh.freezeWorldMatrix();
+    if (mesh.getTotalVertices() && !mesh.isBlocked && !mesh.skeleton && !mesh.billboardMode) mesh.freezeWorldMatrix();
   }
   const all = scene.getActiveMeshCandidates;
   scene.getActiveMeshCandidates = () => {
@@ -101,18 +116,18 @@ export function buildWorld(scene: Scene, textures?: SurfaceTextures): WorldResul
     m.parent = world;
     m.receiveShadows = true;
     if (collide) {
-    // Colisor solido da parede: caixa invisivel com folga para o ellipsoid da
-    // camera (raio XZ 0.12) colidir de forma fiable ("bater e parar"). Pad
-    // generoso garante que o ellipsoid nao encaixe na parede fina nem escorregue.
-    const pad = 0.12;
-    const col = MeshBuilder.CreateBox(name + '_col', { width: w + pad, height: h + pad * 2, depth: d + pad }, scene);
-    col.position.set(x, y + pad, z); // sobe um pouco: colisor nao fica abaixo do piso
-    col.rotation.y = ry;
-    col.isVisible = false;
-    col.checkCollisions = true;
-    col.parent = world;
-    colliders.push(col);
-  }
+      // Colisor solido da parede: caixa invisivel com folga para o ellipsoid da
+      // camera (raio XZ 0.12) colidir de forma fiable ("bater e parar"). Pad
+      // generoso garante que o ellipsoid nao encaixe na parede fina nem escorregue.
+      const pad = 0.12;
+      const col = MeshBuilder.CreateBox(name + '_col', { width: w + pad, height: h + pad * 2, depth: d + pad }, scene);
+      col.position.set(x, y + pad, z); // sobe um pouco: colisor nao fica abaixo do piso
+      col.rotation.y = ry;
+      col.isVisible = false;
+      col.checkCollisions = true;
+      col.parent = world;
+      colliders.push(col);
+    }
     if (cast) casters.push(m);
     return m;
   };
@@ -128,11 +143,8 @@ export function buildWorld(scene: Scene, textures?: SurfaceTextures): WorldResul
       const len = b - a;
       if (len <= 0.01) continue;
       const cz = (a + b) / 2;
-      const lower = addBox(name + 'L', 0.2, 1.35, len, x, 0.675, cz, mats.wallLower);
-      const upper = addBox(name + 'U', 0.2, WALL_H - 1.35, len, x, 1.35 + (WALL_H - 1.35) / 2, cz, mats.tileUpper);
-      // ajusta escala de textura por comprimento
-      (lower.material as PBRMaterial); // material compartilhado; uScale fixo e suficiente
-      void upper;
+      addBox(name + 'L', 0.2, 1.35, len, x, 0.675, cz, mats.wallLower);
+      addBox(name + 'U', 0.2, WALL_H - 1.35, len, x, 1.35 + (WALL_H - 1.35) / 2, cz, mats.tileUpper);
     }
   };
 
