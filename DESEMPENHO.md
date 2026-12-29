@@ -46,7 +46,7 @@ O descarte pela parede agora inclui objetos com a base ligeiramente abaixo do pi
 
 Os 16 GLBs de origem somam 156 MiB e 639.838 triângulos. Cada um tem dois mapas 2048² e um 1024². Isso pode representar 48 MiB por conjunto em RGBA8 com mipmaps completos. Essa é uma estimativa por formato. Os arquivos de origem ficaram intactos. A cena FULL usa 12 arquivos e 35 colocações.
 
-O loading prepara dois níveis de detalhe por geometria rígida elegível. Os índices são compartilhados entre cópias e os atributos usam os buffers da malha próxima. A seleção considera o diâmetro projetado, com referências de 480 e 180 pixels e proteção para janelas pequenas. Os alvos são 20% e 5% dos triângulos originais, sujeitos a tolerância de erro. O nível mais distante teve de 2.000 a 7.068 triângulos nos modelos carregados. Na porta da enfermaria em 540p, a contagem aproximada da lista ativa caiu de 245.640 com um nível de distância fixo para 90.528 com os dois níveis. Sombras têm sua própria lista.
+A partir de 1.0.28 o build prepara dois níveis de detalhe por geometria rígida elegível. O Vite calcula sob demanda no servidor de desenvolvimento. Os índices são compartilhados entre cópias e os atributos usam os buffers da malha próxima. A seleção considera o diâmetro projetado, com referências de 480 e 180 pixels e proteção para janelas pequenas. Os alvos são 20% e 5% dos triângulos originais, sujeitos a tolerância de erro. O nível mais distante teve de 2.000 a 7.068 triângulos nos modelos carregados. Na porta da enfermaria em 540p, a contagem aproximada da lista ativa caiu de 245.640 com um nível de distância fixo para 90.528 com os dois níveis. Sombras têm sua própria lista.
 
 O descarte de faces traseiras é restrito aos materiais PBR opacos elegíveis com arestas balanceadas e volume orientado total positivo. Essa heurística funciona para os sólidos atuais e não garante a orientação de cada componente de modelos futuros. Verificar superfícies finas, peças invertidas e interiores antes de incorporar novos assets.
 
@@ -66,6 +66,39 @@ Com as dependências instaladas e o Google Chrome disponível, rode `npm run ben
 As colunas de lote medem quadros processados por segundo sem esperar a atualização da tela. Com a apresentação normal, o loop ficou perto de 60 FPS a 720p e 540p. Os monitores locais operavam a 59 e 60 Hz. Em uma experiência separada com a sincronização desativada no Chrome headless a 540p, a cadência oscilou entre 54 e 121 FPS conforme a animação CSS do aviso de lanterna estava ativa, inclusive com a atualização de sombras desligada. Essa experiência não demonstra 120 FPS sustentados. É preciso medir a apresentação em monitor compatível. Em 1080p nativo, a GPU continua acima do orçamento, sobretudo nas portas.
 
 Na repetição final do teste de saída do loading a 720p, gore SMALL, os piores intervalos nos primeiros três segundos foram 27 ms na Radeon e 32 ms na NVIDIA em WebGPU, sem erros de validação. A quantidade de pipelines permaneceu em 22. O fallback WebGL2 na NVIDIA ainda teve um pico de 65 ms. O teste de memória de 60 s acima foi realizado na primeira rodada.
+
+## Terceira rodada na Radeon integrada, versão 1.0.28
+
+O shader PBR WebGPU testa a orientação da superfície antes de avaliar a reflexão de uma luz pontual. No carregamento, 30 malhas de piso, teto, azulejo, parede e concreto receberam a iluminação difusa hemisférica pré-calculada em RGB linear por vértice. A normal é constante em cada face plana. O cálculo conserva a intensidade e as cores da luz de céu e de chão. O albedo, os reflexos, as sombras, a lanterna e as lâmpadas com variação de intensidade continuam dinâmicos. A versão WebGL conserva o shader original. Se uma superfície passar a se mover, usar normal map ou reagir a mudanças na luz ambiente, retire-a do conjunto ou recalcule a iluminação.
+
+Comparação na AMD RDNA 2 em 1080p, FULL, Chrome e WebGPU. Na medição das passagens foram usados 12 quadros por posição com câmera, grão e luzes fixos e partículas desativadas. Cada tempo é a soma das medianas por passagem. As duas últimas colunas vêm de outra execução, com o benchmark normal e a animação ativa.
+
+| Posição | Antes em ms | PBR e iluminação em ms | FPS no loop | Quadros/s em lote |
+|---|---:|---:|---:|---:|
+| Entrada | 10,09 | 9,76 | 60 | 94 |
+| Entrada com lanterna | 10,94 | 10,62 | 61 | 87 |
+| Porta da necropsia | 15,40 | 13,24 | 60 | 70 |
+| Enfermaria | 12,58 | 12,65 | 60 | 73 |
+| Porta da enfermaria | 17,89 | 16,91 | 57 | 56 |
+| Volta | 13,83 | 13,70 | 60 | 67 |
+
+Diferença máxima de 1 em 255 por canal RGB nos seis pares de capturas com a mesma semente, excluindo 35 pixels no topo e 40 na base para retirar o HUD. As duas primeiras imagens coincidiram na área comparada. A variação de 0,07 ms na enfermaria está dentro da resolução prática deste ensaio. A amostra avalia a alteração de iluminação no mesmo conjunto de modelos. Ao revisar a versão web, avalie também o efeito das texturas de 1024 px do preset balanced.
+
+### Quanto custa a geometria
+
+Para repetir a comparação de vazão, use `npm run bench -- 1080 --no-lod` e `npm run bench -- 1080` separadamente. O primeiro mantém os modelos próximos a qualquer distância e preserva os outros descartes. Para isolar a GPU, medi também quatro lotes com timestamps na ordem com LOD, sem, sem, com. Cada lote usou 12 quadros por posição nas condições fixas acima.
+
+| Posição | Geometria completa em ms | LOD em ms |
+|---|---:|---:|
+| Entrada | 9,76 | 9,76 |
+| Porta da necropsia | 17,30–18,02 | 13,11–13,43 |
+| Enfermaria | 14,09–14,16 | 12,65–12,71 |
+| Porta da enfermaria | 20,97–21,50 | 16,78–17,10 |
+| Volta | 14,29 | 13,70–13,76 |
+
+Na repetição com o loop normal e lanterna ligada, a porta da enfermaria passou de 45 para 57 FPS e a porta da necropsia de 55 para 60 FPS. Em lote, a porta da enfermaria passou de 46 para 56 quadros/s e a da necropsia de 54 para 70 quadros/s. A entrada sem lanterna permaneceu em 60 FPS no loop e 94 quadros/s em lote.
+
+A geometria pesa nos quartos. Na entrada, reduzir os objetos distantes não muda o custo e o quadro já ultrapassa os 8,33 ms para 120 FPS. A próxima investigação deve separar o custo por pixel dos materiais e do pós-processamento, mantendo a câmera fixa e alternando uma passagem por vez. Na porta da enfermaria o passe principal consumiu 12,26 ms dos 16,91 ms observados. Reduzir a resolução tem impacto mensurável em nitidez e continua sendo uma opção do jogador.
 
 ## Como conferir
 

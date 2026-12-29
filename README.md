@@ -57,6 +57,7 @@ com Node.js/npm instalados:
 
 ```powershell
 npm ci
+npm run assets:optimize -- --preset balanced  # necessário para release:all após mudar os GLBs
 npm run release        # bump de patch + validações + build + empacota
 npm run release:zip    # idem + ZIP do diretório empacotado
 npm run release:all    # exe + ZIP Electron + ZIP HTML5 do itch.io
@@ -74,13 +75,23 @@ Saída em `release/`:
 
 - `Hospicio Sao Judas-<versao>-portable.exe` — exe único, duplo-clique e joga.
 - `win-unpacked/` — pasta com o app desempacotado (para depurar).
+- `Hospicio-Sao-Judas-<versao>-windows.zip` — cópia compactada de `win-unpacked/`.
+- `Hospicio-Sao-Judas-<versao>-itch.zip` — HTML5 com os modelos otimizados.
 
 Distribua o arquivo `*-portable.exe`. Ele pode ser copiado para outra máquina
 Windows; quem joga não precisa instalar Node.js. Para distribuir a pasta
 compactada, use `npm run release:zip` e entregue o ZIP gerado em `release/`.
 Para gerar também o ZIP do itch.io na mesma execução, use `npm run release:all`.
 Esse comando faz o bump de versão uma vez no release Electron e usa a mesma
-versão no ZIP HTML5. Não distribua `release/stage/`, que é temporário de build.
+versão no ZIP HTML5. Para repetir sem incrementar, rode `npm run release:all -- --no-bump`.
+A etapa web roda uma vez. Cada pacote recebe os índices de detalhe de seus próprios GLBs.
+Mantenha a pasta `lod/` ao hospedar a versão web e use HTTPS para validar os arquivos.
+Não distribua `release/stage/`, que é temporário de build.
+
+O Vite inclui as bibliotecas do navegador no bundle. O Electron usa apenas módulos
+embutidos na inicialização. Ao adicionar uma dependência nativa ao processo principal,
+revise `dependencies` e `build.npmRebuild`. Veja o [registro de engenharia](APRENDIZADOS.md)
+para conferir o que medir e como testar os dois pacotes.
 
 O `electron/main.cjs` sobe um servidor estático embutido em
 `http://127.0.0.1:8765` e abre o jogo numa janela — então funciona sem
