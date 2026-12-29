@@ -17,7 +17,7 @@ Abra no navegador: **http://localhost:5173** e clique em "CLIQUE PARA JOGAR".
 
 O menu permite alternar entre 60 FPS, Livre e 120 FPS. A resolução do 3D começa nativa e pode ser limitada separadamente a 900p, 720p ou 540p. O HUD continua na resolução da janela.
 
-Com Chrome instalado, rode `npm run bench -- 1080` para comparar seis posições. Para medir o custo dos passes com a câmera girando na Radeon, use `npm run bench -- 720 --vendor=amd --motion --gpu-time`. Remova `--gpu-time` para comparar o loop e a vazão em lote. Consulte [medições e limitações](DESEMPENHO.md) e o [roteiro de otimização para Babylon.js e Three.js](.agents/skills/game-render-performance/SKILL.md).
+Com Chrome instalado, rode `npm run bench -- 1080` para comparar seis posições. Para medir o custo dos passes com a câmera girando na Radeon, use `npm run bench -- 720 --vendor=amd --motion --gpu-time`. Remova `--gpu-time` para comparar o loop e a vazão em lote. A [comparação visual](docs/performance/optimizer/2026-12-29-passe-principal.md) usa `--capture` em uma execução separada. Consulte [medições e limitações](DESEMPENHO.md) e o [roteiro de otimização para Babylon.js e Three.js](.agents/skills/game-render-performance/SKILL.md).
 
 Build web de produção:
 

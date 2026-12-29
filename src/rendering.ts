@@ -34,6 +34,55 @@ export function canBakeDielectric(mat: PBRMaterial): boolean {
     !mat.iridescence.isEnabled && !mat.anisotropy.isEnabled && !mat.detailMap.isEnabled;
 }
 
+// Caminho direto para as lâmpadas pontuais sem sombra desta cena. Usar
+// H = (V + L) / |V + L| e |V + L|² = 2 + 2 V·L evita formar e normalizar H.
+// Evitar cancelamento quando V ≈ -L e preservar a precisão do pico GGX
+// em superfícies polidas. Nos dois casos usar a meia direção original.
+const pointLight = `
+{
+  let delta = light{X}.vLightData.xyz - fragmentInputs.vPositionW;
+  let radiance = light{X}.vLightDiffuse.rgb;
+  let range = light{X}.vLightFalloff.x;
+  let nDelta = dot(normalW, delta);
+  let d2 = dot(delta, delta);
+  if (any(radiance != vec3f(0.0)) && nDelta > 0.0 && d2 < range * range) {
+    let invD = inverseSqrt(d2);
+    let rawNL = nDelta * invD;
+    let nl = saturateEps(rawNL);
+    let vh2 = saturate(0.5 + 0.5 * dot(viewDirectionW, delta) * invD);
+    var vh: f32;
+    var nh: f32;
+    if (vh2 < 0.001 || roughness < 0.2) {
+      let halfDir = normalize(viewDirectionW + delta * invD);
+      vh = saturate(dot(viewDirectionW, halfDir));
+      nh = saturateEps(dot(normalW, halfDir));
+    } else {
+      let invVH = inverseSqrt(vh2);
+      vh = vh2 * invVH;
+      nh = saturateEps((NdotVUnclamped + rawNL) * 0.5 * invVH);
+    }
+    let lightDistance = sqrt(d2);
+    let r = adjustRoughnessFromLightProperties(roughness, light{X}.vLightSpecular.a, lightDistance);
+    let slope = convertRoughnessToAverageSlope(r);
+    let weight = (1.0 - lightDistance / range) * nl;
+    // GGX e Smith correlacionado têm o mesmo fator de rugosidade.
+    // Combinar os denominadores evita uma divisão por luz e fragmento.
+    let a2 = slope * slope;
+    let d = nh * nh * (a2 - 1.0) + 1.0;
+    let vis = nl * sqrt(NdotV * (NdotV - a2 * NdotV) + a2) + NdotV * sqrt(nl * (nl - a2 * nl) + a2);
+    let spec = (0.5 * a2) / (PI * d * d * vis);
+#ifdef HOSPITAL_NEUTRAL
+    let F = fresnelSchlickGGX(vh, clearcoatOut.specularEnvironmentR0.r, specularEnvironmentR90.r);
+#else
+    let F = fresnelSchlickGGXVec3(vh, clearcoatOut.specularEnvironmentR0, specularEnvironmentR90);
+#endif
+    diffuseBase += radiance * (diffuseBRDF_Burley(nl, NdotV, vh, r) * weight);
+    specularBase += radiance * (F * (spec * weight));
+    aggShadow += 1.0;
+    numLights += 1.0;
+  }
+}`;
+
 // Preserva o BRDF do Babylon. As lâmpadas usam atenuação linear até
 // o alcance e contribuição nula depois dele. O descarte vem antes dos
 // cálculos de reflexão, sem mudar a quantidade de slots do shader.
@@ -41,7 +90,11 @@ export function optimizeLighting(scene: Scene, mats: Mats): void {
   if (!scene.getEngine().isWebGPU) return;
   const include = '#include<lightFragment>[0..maxSimultaneousLights]';
   if (!pbrPixelShaderWGSL.shader.includes(include)) return;
-  ShaderStore.IncludesShadersStoreWGSL.hospitalLight = `
+  const includes = ShaderStore.IncludesShadersStoreWGSL;
+  includes.hospitalLight = `
+#if defined(POINTLIGHT{X}) && defined(LIGHT_FALLOFF_STANDARD{X}) && defined(HOSPITAL_DIRECT) && !defined(SHADOW{X}) && !defined(PROJECTEDLIGHTTEXTURE{X})
+${pointLight}
+#else
 #if defined(POINTLIGHT{X}) && defined(LIGHT_FALLOFF_STANDARD{X})
 let delta{X} = light{X}.vLightData.xyz - fragmentInputs.vPositionW;
 if (any(light{X}.vLightDiffuse.rgb != vec3f(0.0)) && dot(normalW, delta{X}) > 0.0 &&
@@ -56,11 +109,19 @@ if (any(light{X}.vLightDiffuse.rgb != vec3f(0.0)) && dot(normalW, ray{X}) < 0.0 
 #endif
 ${lightFragmentWGSL.shader}
 }
+#endif
 `;
   ShaderStore.ShadersStoreWGSL.hospitalPbrVertexShader = pbrVertexShaderWGSL.shader;
-  ShaderStore.ShadersStoreWGSL.hospitalPbrPixelShader = pbrPixelShaderWGSL.shader.replace(
-    include, '#include<hospitalLight>[0..maxSimultaneousLights]',
-  );
+  ShaderStore.ShadersStoreWGSL.hospitalPbrPixelShader = pbrPixelShaderWGSL.shader.replace(include, `
+#if defined(BRDF_V_HEIGHT_CORRELATED) && defined(SPECULARTERM) && !defined(SPECULARAA)
+#if !defined(CLEARCOAT) && !defined(SHEEN) && !defined(IRIDESCENCE) && !defined(ANISOTROPIC)
+#if !defined(SS_TRANSLUCENCY) && !defined(LIGHTMAP) && !defined(CUSTOMUSERLIGHTING) && !defined(SHADOWONLY)
+#define HOSPITAL_DIRECT
+#endif
+#endif
+#endif
+#include<hospitalLight>[0..maxSimultaneousLights]
+`);
   // Cena com EXP2 fixo. Em PBR o Babylon eleva a transmitância a 2,2.
   // Combinar os expoentes elimina a raiz da distância e duas potências.
   if (scene.fogMode === Scene.FOGMODE_EXP2 && !scene.getEngine().useExactSrgbConversions) {
@@ -68,7 +129,8 @@ ${lightFragmentWGSL.shader}
       ShaderStore.ShadersStoreWGSL.hospitalPbrPixelShader.replace('#include<fogFragment>(color,finalColor)', `
 #ifdef FOG
 let fogDensity = uniforms.vFogInfos.w;
-let fog = exp(-dot(fragmentInputs.vFogDistance,fragmentInputs.vFogDistance) * (fogDensity * fogDensity * LinearEncodePowerApprox));
+let fogOffset = scene.vEyePosition.xyz - fragmentInputs.vPositionW;
+let fog = exp(-dot(fogOffset, fogOffset) * (fogDensity * fogDensity * LinearEncodePowerApprox));
 finalColor = vec4f(mix(uniforms.vFogColor,finalColor.rgb,fog), finalColor.a);
 #endif
 `);
@@ -88,8 +150,7 @@ finalColor = vec4f(mix(uniforms.vFogColor,finalColor.rgb,fog), finalColor.a);
   // Para dielétricos neutros, F0 e F90 são iguais nos três canais.
   // A cor da luz entra depois do cálculo escalar de Fresnel, GGX e Smith.
   const specular = 'computeSpecularLighting(preInfo,normalW,clearcoatOut.specularEnvironmentR0,specularEnvironmentR90,AARoughnessFactors.x,diffuse{X}.rgb)';
-  ShaderStore.IncludesShadersStoreWGSL.hospitalBakedLight =
-    ShaderStore.IncludesShadersStoreWGSL.hospitalLight
+  includes.hospitalBakedLight = includes.hospitalLight
     .replace(ambient, 'fragmentInputs.vBakedAmbient')
     .replace(specular, `diffuse{X}.rgb * (
       fresnelSchlickGGX(preInfo.VdotH,clearcoatOut.specularEnvironmentR0.r,specularEnvironmentR90.r) *
@@ -100,7 +161,7 @@ finalColor = vec4f(mix(uniforms.vFogColor,finalColor.rgb,fog), finalColor.a);
     .replace('#define CUSTOM_VERTEX_DEFINITIONS', 'attribute bakedAmbient: vec3f;\nvarying vBakedAmbient: vec3f;')
     .replace('#define CUSTOM_VERTEX_MAIN_END', 'vertexOutputs.vBakedAmbient = vertexInputs.bakedAmbient;');
   shaders.hospitalBakedPixelShader = shaders.hospitalPbrPixelShader
-    .replace('#define CUSTOM_FRAGMENT_DEFINITIONS', 'varying vBakedAmbient: vec3f;')
+    .replace('#define CUSTOM_FRAGMENT_DEFINITIONS', '#define HOSPITAL_NEUTRAL\nvarying vBakedAmbient: vec3f;')
     .replace('#include<hospitalLight>', '#include<hospitalBakedLight>');
   for (const mat of [mats.tileUpper, mats.wallLower, mats.floor, mats.ceiling, mats.concrete]) {
     if (mat.shaderLanguage !== ShaderLanguage.WGSL || !canBakeDielectric(mat)) continue;

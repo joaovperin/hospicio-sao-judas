@@ -157,6 +157,12 @@ npm run bench -- 1080 --vendor=amd --motion
 
 Retire `--motion` para medir com câmera fixa. O filtro `--vendor=amd` exige que o navegador exponha esse fabricante e aborta em caso de divergência. Ele não distingue duas GPUs do mesmo fabricante. `--gpu-time` exige suporte a `timestamp-query`. A instrumentação só existe no navegador do benchmark.
 
+## Quinta rodada na Radeon integrada
+
+O benchmark agora mede separadamente o passe principal em HDR e a soma dos passes de renderização. Com giro em 1080p nativo, a mediana do passe principal na porta da enfermaria passou de 10,09–10,16 para 9,50–9,63 ms. A vazão nessa posição passou de 62 para 66–67 quadros/s em lote. A soma mediana dos passes ainda fica em 13,83–14,09 ms. O cálculo de iluminação das lâmpadas mudou sem reduzir a quantidade de luzes, a resolução, o detalhe ou os efeitos.
+
+O [registro do experimento](docs/performance/optimizer/2026-12-29-passe-principal.md) contém os seis pontos, métodos, alternativas descartadas, limitações e a comparação de 18 pares de imagens. Para gerar o conjunto de referência, rode `npm run bench -- 1080 --vendor=amd --capture` em cada versão com a mesma ferramenta. Compare as duas pastas impressas pelo comando usando `node tools/compare-frames.mjs build/frames-ANTES build/frames-DEPOIS`.
+
 ## Como conferir
 
 1. Executar `npm test` e `npm run build`. Iniciar com `npm run dev` ou `npm run electron` após o build.

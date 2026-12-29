@@ -1,12 +1,26 @@
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 const height = Number(process.argv.slice(2).find(arg => /^\d+$/.test(arg)) ?? 1080);
 const gpuTime = process.argv.includes('--gpu-time');
+const capture = process.argv.includes('--capture');
 const motion = process.argv.includes('--motion');
 const vendor = process.argv.find(arg => arg.startsWith('--vendor='))?.slice(9).toLowerCase();
 const fullGeometry = process.argv.includes('--no-lod');
+if (capture && (gpuTime || motion || fullGeometry || height !== 1080)) {
+  throw new Error('Use --capture em 1080p, separado das medições de desempenho.');
+}
 if (![1080, 900, 720, 540].includes(height)) throw new Error('Use 1080, 900, 720 ou 540.');
+const poses = [
+  ['Entrada', 0, 1.5, 0, false],
+  ['Entrada com lanterna', 0, 1.5, 0, true],
+  ['Porta da necropsia', 0, 14.4, -Math.PI / 2, true],
+  ['Enfermaria', 6, 30, 0.9, true],
+  ['Porta da enfermaria', 0, 32, Math.PI / 2, true],
+  ['Volta', 0, 35, Math.PI, false],
+];
+
 const server = await createServer({ server: { host: '127.0.0.1', open: false } });
 let browser;
 try {
@@ -22,7 +36,9 @@ try {
   };
   page.on('pageerror', fail);
   page.on('console', message => {
-    if (message.type() === 'error') fail(message.text());
+    if (message.type() === 'error' || /GPUValidationError|WebGPU uncaptured error|Error while parsing WGSL/i.test(message.text())) {
+      fail(message.text());
+    }
     if (message.text().includes('[gpu]')) console.log(message.text());
   });
   if (vendor) {
@@ -33,10 +49,29 @@ try {
       (await navigator.gpu?.requestAdapter({ powerPreference: 'low-power' }))?.info?.vendor);
     if (detected?.toLowerCase() !== vendor) throw new Error('Adaptador não confirmado: ' + detected);
   }
-  await page.addInitScript(({ gpuTime, vendor }) => {
+  await page.addInitScript(({ gpuTime, vendor, capture }) => {
+    if (capture) {
+      let seed = 400;
+      Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    }
     localStorage.setItem('hospicio_gore', 'FULL');
     if (vendor) localStorage.setItem('hospicio_gpu_pref', 'low-power');
     if (!gpuTime && !vendor) return;
+    // Identificar o alvo HDR da cena sem supor ordem fixa ou o passe mais caro.
+    // Sombras e bloom também usam RGBA16F, mas em tamanhos diferentes.
+    if (gpuTime) {
+      const views = new WeakMap();
+      const create = GPUTexture.prototype.createView;
+      GPUTexture.prototype.createView = function (descriptor) {
+        const view = create.call(this, descriptor);
+        if (this.format === 'rgba16float') views.set(view, [this.width, this.height]);
+        return view;
+      };
+      window.isSceneTarget = (view, width, height) => {
+        const size = views.get(view);
+        return size?.[0] === width && size[1] === height;
+      };
+    }
     const request = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = function (options = {}) {
       if (vendor && this.info?.vendor?.toLowerCase() !== vendor) throw new Error('GPU diferente da solicitada.');
@@ -46,7 +81,7 @@ try {
       features.add('timestamp-query');
       return request.call(this, { ...options, requiredFeatures: [...features] });
     };
-  }, { gpuTime, vendor });
+  }, { gpuTime, vendor, capture });
   await page.goto(server.resolvedUrls.local[0]);
   await page.locator('#fpsToggle').click({ timeout: 60000 });
   if (height !== 1080) {
@@ -54,7 +89,18 @@ try {
     for (let i = 0; i < 3 && !(await button.innerText()).includes(height + 'p'); i++) await button.click();
   }
   await page.locator('.play').click();
-  const rows = await page.evaluate(async ({ height, fullGeometry, gpuTime, vendor, motion }) => {
+  if (capture) {
+    await captureReference(page, vendor);
+  } else {
+    await measure(page);
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function measure(page) {
+  const rows = await page.evaluate(async ({ height, fullGeometry, gpuTime, vendor, motion, poses }) => {
     const game = window.__game;
     const { engine, camera, scene } = game;
     if (!engine.isWebGPU) throw new Error('O benchmark requer WebGPU.');
@@ -81,12 +127,15 @@ try {
       let used = 0;
       let incomplete = false;
       const ends = [];
+      const main = new Set();
+      const width = engine.getRenderWidth(true);
       try {
         proto.beginRenderPass = function (descriptor) {
           if (descriptor.timestampWrites || used + 2 > capacity) {
             incomplete = true;
             return begin.call(this, descriptor);
           }
+          if (window.isSceneTarget(descriptor.colorAttachments[0]?.view, width, height)) main.add(used);
           const timestampWrites = { querySet, beginningOfPassWriteIndex: used++, endOfPassWriteIndex: used++ };
           return begin.call(this, { ...descriptor, timestampWrites });
         };
@@ -104,20 +153,30 @@ try {
         queue.submit([encoder.finish()]);
         await read.mapAsync(GPUMapMode.READ);
         const times = new BigUint64Array(read.getMappedRange());
+        const mainMs = [];
         let index = 0;
         const totals = ends.map(end => {
           let ticks = 0n;
+          let sceneTicks;
           for (; index < end; index += 2) {
             const delta = times[index + 1] - times[index];
             if (delta < 0n) throw new Error('Relógio da GPU inválido.');
+            if (main.has(index)) {
+              if (sceneTicks !== undefined) throw new Error('Passe principal ambíguo.');
+              sceneTicks = delta;
+            }
             ticks += delta;
           }
           if (!ticks) throw new Error('Quadro sem timestamps válidos.');
+          if (!sceneTicks) throw new Error('Passe principal HDR ausente ou sem timestamps.');
+          mainMs.push(Number(sceneTicks) / 1e6);
           return Number(ticks) / 1e6;
         }).sort((a, b) => a - b);
-        const percentile = q => +totals[Math.ceil(q * totals.length) - 1].toFixed(2);
-        return { 'FPS no loop': Math.round(fps), 'GPU p50 ms': percentile(0.5),
-          'GPU p95 ms': percentile(0.95), 'acima de 8,33 ms': totals.filter(t => t > 1000 / 120).length };
+        mainMs.sort((a, b) => a - b);
+        const percentile = (values, q) => +values[Math.ceil(q * values.length) - 1].toFixed(2);
+        return { 'FPS no loop': Math.round(fps),
+          'Principal p50 ms': percentile(mainMs, 0.5), 'Principal p95 ms': percentile(mainMs, 0.95),
+          'GPU p50 ms': percentile(totals, 0.5), 'GPU p95 ms': percentile(totals, 0.95), 'acima de 8,33 ms': totals.filter(t => t > 1000 / 120).length };
       } finally {
         proto.beginRenderPass = begin;
         querySet.destroy();
@@ -126,14 +185,7 @@ try {
       }
     }
     const results = [];
-    for (const [local, x, z, yaw, light] of [
-      ['Entrada', 0, 1.5, 0, false],
-      ['Entrada com lanterna', 0, 1.5, 0, true],
-      ['Porta da necropsia', 0, 14.4, -Math.PI / 2, true],
-      ['Enfermaria', 6, 30, 0.9, true],
-      ['Porta da enfermaria', 0, 32, Math.PI / 2, true],
-      ['Volta', 0, 35, Math.PI, false],
-    ]) {
+    for (const [local, x, z, yaw, light] of poses) {
       camera.position.set(x, 1.62, z);
       camera.rotation.y = yaw;
       if (game.flashlightOn !== light) game.toggleFlashlight();
@@ -174,13 +226,47 @@ try {
       engine.runRenderLoop(game.renderFrame);
     }
     return results;
-  }, { height, fullGeometry, gpuTime, vendor, motion });
+  }, { height, fullGeometry, gpuTime, vendor, motion, poses });
   console.log(fullGeometry ? 'Geometria próxima em todas as distâncias' : 'Detalhe por cobertura na tela');
   console.log(`3D em ${height}p, janela em 1080p, gore FULL, FPS Livre`);
   if (motion) console.log('Câmera girando ±0,16 rad em ciclos de 48 quadros.');
   if (gpuTime) console.log('Soma dos passes de renderização por quadro, 48 quadros por posição.');
   console.table(rows);
-} finally {
-  await browser?.close();
-  await server.close();
+}
+
+// Referências determinísticas de imagem. Não usar para medir desempenho.
+async function captureReference(page, vendor) {
+  await page.evaluate(vendor => {
+    const g = window.__game;
+    if (!g.engine.isWebGPU || (vendor && g.engine.getInfo().vendor.toLowerCase() !== vendor) ||
+        g.engine.getRenderWidth(true) !== 1920 || g.engine.getRenderHeight(true) !== 1080) {
+      throw new Error('Backend, GPU ou resolução de referência divergente.');
+    }
+    g.scene.particlesEnabled = false;
+    g.update = () => {
+      g.lightDirector.update(g.camera.position, 1);
+      g.tubeMat?.emissiveColor.set(0.85, 0.92, 0.8);
+      g.redLampMat?.emissiveColor.set(0.8, 0.05, 0.05);
+    };
+    Math.random = () => 0.472;
+  }, vendor);
+  await mkdir('build', { recursive: true });
+  const dir = await mkdtemp('build/frames-');
+  const frames = [...poses];
+  for (let step = -4; step <= 4; step++) {
+    frames.push(['Giro na porta', 0.8 + step * 0.16, 32, Math.PI / 2 + step * 0.13, true]);
+  }
+  frames.push(['Parede em ângulo rasante', 1.35, 22, 0.05, true],
+    ['Reflexo no piso', 0, 8, 0, true, 0.87], ['Teto', 0, 32, 0, true, -0.95]);
+  for (const [index, pose] of frames.entries()) {
+    await page.evaluate(async ([, x, z, yaw, light, pitch = 0.003784]) => {
+      const g = window.__game;
+      g.camera.position.set(x, 1.62, z);
+      g.camera.rotation.set(pitch, yaw, 0);
+      if (g.flashlightOn !== light) g.toggleFlashlight();
+      for (let i = 0; i < 8; i++) await new Promise(done => g.engine.onEndFrameObservable.addOnce(done));
+    }, pose);
+    await page.screenshot({ path: dir + '/' + String(index).padStart(2, '0') + '.png' });
+  }
+  console.log(frames.length + ' capturas em ' + dir);
 }
