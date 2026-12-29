@@ -49,6 +49,8 @@ O otimizador usa `@gltf-transform/cli` 4.2.1 via `npx` e Pillow para redimension
 
 A publicação do ZIP no itch.io é manual.
 
+Para este jogo, recomendo **Embed in page** com **960 × 540** (16:9), **Fullscreen Button**, **Click to Play** e **Mobile Friendly** ativados e **Scrollbars** desativado. Esse tamanho define a área inicial na página. O 3D acompanha a janela e respeita o limite escolhido no menu. No celular, o [itch.io inicia em tela cheia](https://itch.io/docs/creators/html5#support-for-mobile-html5-games). Em **Click to launch in fullscreen** também no desktop, não é preciso informar dimensões.
+
 ## Como distribuir (exe Windows — Electron)
 
 O empacotamento gera um **exe portable** (não precisa instalar nada) com
@@ -109,6 +111,10 @@ Node instalado na máquina do jogador.
 
 ## Controles
 
+No celular, abra o jogo no navegador e vire o aparelho para **paisagem**. Toque na metade esquerda e deslize o analógico para andar. Arraste o dedo na metade direita para olhar. Use os dois dedos ao mesmo tempo para andar enquanto vira a câmera. Girar para retrato pausa a partida e exibe um aviso. Para retomar, volte à horizontal e toque em **Toque para jogar**.
+
+No controle **Xbox/XInput**, use o analógico esquerdo para andar e o direito para olhar. Empurrar o direito para cima levanta a câmera. Se o navegador ainda não tiver reconhecido o controle, pressione um botão com o jogo em foco. O jogo usa o mapeamento padrão da Gamepad API e mantém teclado e mouse disponíveis.
+
 | Tecla  | Ação             |
 |--------|------------------|
 | Mouse  | Olhar            |
@@ -116,6 +122,10 @@ Node instalado na máquina do jogador.
 | Shift  | Correr           |
 | F      | Lanterna on/off  |
 | ESC    | Pausa (menu)     |
+
+Com `npm run dev`, **Opções Desenvolvedor** reúne o teste individual de sons e o controle de pós-processamento. A tecla `0` abre ou fecha o painel e `P` alterna os efeitos. O botão e esses atalhos ficam fora da versão publicada.
+
+Para testar no Chrome, rode `node tools/test-controls.mjs`. O teste simula multitoque e um controle Xbox, confere a troca de orientação e verifica teclado e mouse após a desconexão. Acrescente `--itch` para testar a pasta gerada por `npm run build:itch` e `--vendor=amd` para exigir uma GPU AMD no teste.
 
 ## Estrutura
 

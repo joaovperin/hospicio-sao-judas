@@ -1,0 +1,180 @@
+// Integração no Chrome. O toque usa eventos do navegador, o gamepad é simulado.
+import assert from 'node:assert/strict';
+import { access } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { createServer, preview } from 'vite';
+
+const vendor = process.argv.find(s => s.startsWith('--vendor='))?.slice(9).toLowerCase();
+const itch = process.argv.includes('--itch');
+const options = { host: '127.0.0.1', open: false };
+if (itch) await access('release/itch/index.html');
+const server = itch
+  ? await preview({ configFile: false, build: { outDir: 'release/itch' }, preview: options })
+  : await createServer({ server: options });
+const portrait = { width: 390, height: 844 };
+const landscape = { width: 844, height: 390 };
+let browser;
+
+async function checkMenu(page, width, height) {
+  await page.setViewportSize({ width, height });
+  // A mídia CSS muda antes de o evento resize atualizar o canvas e pausar o jogo.
+  await page.waitForFunction(([w, h]) => {
+    const canvas = document.querySelector('#renderCanvas');
+    return canvas.width === w && canvas.height === h;
+  }, [width, height], { timeout: 5000 });
+  const clipped = await page.evaluate(() => {
+    const menu = document.querySelector('#menu');
+    const items = menu.querySelectorAll('h1, h2, .hint, button');
+    return [...items].filter(item => {
+      const rect = item.getBoundingClientRect();
+      return rect.top < 0 || rect.left < 0 || rect.bottom > innerHeight || rect.right > innerWidth ||
+        rect.width === 0 || rect.height === 0 || item.scrollWidth > item.clientWidth + 1;
+    }).map(item => item.id || item.className || item.tagName);
+  });
+  assert.deepEqual(clipped, [], `Itens do menu fora da tela em ${width} × ${height}`);
+}
+
+async function play(page, touch) {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error' || /GPUValidationError|WebGPU uncaptured error/.test(message.text())) {
+      errors.push(message.text().slice(0, 300));
+    }
+  });
+  const url = server.resolvedUrls.local[0];
+  if (vendor) {
+    await page.route('**/__probe', route => route.fulfill({ contentType: 'text/html', body: '<title>GPU</title>' }));
+    await page.goto(new URL('__probe', url).href);
+    const detected = await page.evaluate(async () =>
+      (await navigator.gpu?.requestAdapter({ powerPreference: 'low-power' }))?.info?.vendor);
+    assert.equal(detected?.toLowerCase(), vendor, 'GPU de teste não confirmada');
+  }
+  await page.addInitScript(() => {
+    localStorage.setItem('hospicio_gpu_pref', 'low-power');
+    window.testPad = null;
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [window.testPad] });
+  });
+  await page.goto(url);
+  await page.locator('#fpsToggle').waitFor({ state: 'attached', timeout: 60000 });
+  await page.locator('#loading').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#developerOptions').count(), itch ? 0 : 1);
+  if (vendor) assert.equal(await page.evaluate(() => window.__game.engine.getInfo().vendor.toLowerCase()), vendor);
+  if (touch) {
+    await page.locator('#rotateNotice').waitFor();
+    for (const [w, h] of [[480, 260], [568, 320], [640, 280], [667, 375], [915, 412], [1024, 768]]) {
+      await checkMenu(page, w, h);
+    }
+    await checkMenu(page, landscape.width, landscape.height);
+    await page.locator('#rotateNotice').waitFor({ state: 'hidden' });
+    await page.locator('#fpsToggle').tap();
+    await page.locator('#resolutionToggle').tap();
+    await checkMenu(page, 480, 260);
+    if (!itch) {
+      await page.locator('#developerOptions').tap();
+      const panel = page.locator('#developerPanel');
+      await panel.waitFor();
+      assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      await panel.locator('form button').tap();
+      await panel.waitFor({ state: 'hidden' });
+    }
+    await checkMenu(page, landscape.width, landscape.height);
+    await page.locator('.play').tap();
+  } else {
+    await checkMenu(page, 800, 450);
+    await checkMenu(page, 960, 540);
+    await page.locator('.play').click();
+  }
+  await page.locator('#menu').waitFor({ state: 'hidden' });
+  const read = (frames = 1) => page.evaluate(async count => {
+    const { camera, engine } = window.__game;
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('O loop do jogo parou')), 5000);
+      const observer = engine.onEndFrameObservable.add(() => {
+        if (--count) return;
+        engine.onEndFrameObservable.remove(observer);
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+    return { z: camera.position.z, yaw: camera.rotation.y, pitch: camera.rotation.x };
+  }, frames);
+  const start = await read(3);
+  if (touch) {
+    await page.locator('#touchControls').waitFor();
+    assert.equal(await page.evaluate(() => document.pointerLockElement === null), true);
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', [{ id: 1, x: 130, y: 280 }]);
+    await send('touchMove', [{ id: 1, x: 130, y: 217 }]);
+    const walk = await read(5);
+    assert.ok(walk.z > start.z && Math.abs(walk.pitch - start.pitch) < 0.001, 'Andar sem girar a câmera');
+    await send('touchStart', [{ id: 1, x: 130, y: 217 }, { id: 2, x: 600, y: 250 }]);
+    await send('touchMove', [{ id: 1, x: 130, y: 194 }, { id: 2, x: 664, y: 196 }]);
+    const moved = await read(8);
+    assert.ok(moved.z > walk.z + 0.05 && moved.yaw > walk.yaw && moved.pitch < walk.pitch,
+      'Dois dedos devem permitir caminhar e olhar para cima e para a direita');
+    await send('touchCancel');
+    await checkStopped(read);
+    await page.setViewportSize(portrait);
+    await page.locator('#rotateNotice').waitFor();
+    await page.locator('#menu').waitFor({ timeout: 5000 });
+    assert.equal(await page.locator('#touchControls').isVisible(), false);
+    await checkMenu(page, landscape.width, landscape.height);
+    await page.locator('#rotateNotice').waitFor({ state: 'hidden' });
+    await page.locator('.play').tap();
+    await page.locator('#touchPause').tap();
+    await page.locator('#menu').waitFor();
+    assert.equal(await page.locator('#touchControls').isVisible(), false);
+  } else {
+    assert.equal(await page.locator('#touchControls').isVisible(), false);
+    await page.evaluate(() => {
+      const gamepad = { id: 'Xbox (XInput)', index: 0, mapping: 'standard', connected: true,
+        axes: [0, -1, 0.7, -0.5], buttons: [] };
+      window.testPad = gamepad;
+      window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad }));
+    });
+    const moved = await read(8);
+    assert.ok(moved.z > start.z + 0.05 && moved.yaw > start.yaw && moved.pitch < start.pitch,
+      'Os dois analógicos devem funcionar com eixo vertical normal');
+    await page.evaluate(() => {
+      const gamepad = window.testPad;
+      gamepad.connected = false;
+      window.testPad = null;
+      window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad }));
+    });
+    await checkStopped(read);
+    const before = await read();
+    await page.keyboard.down('w');
+    await page.mouse.move(400, 260);
+    await page.mouse.down();
+    await page.mouse.move(453, 260, { steps: 3 });
+    await page.mouse.up();
+    const after = await read(8);
+    await page.keyboard.up('w');
+    assert.ok(after.z > before.z && after.yaw !== before.yaw, 'Teclado e mouse devem continuar ativos');
+  }
+  assert.deepEqual(errors, []);
+  console.log(touch ? 'OK: retrato, paisagem, multitoque, cancelamento e pausa' : 'OK: Xbox simulado, desconexão, teclado e mouse');
+}
+
+async function checkStopped(read) {
+  // Deixar a inércia da câmera terminar.
+  const a = await read(20);
+  const b = await read(5);
+  for (const key of ['z', 'yaw', 'pitch']) assert.ok(Math.abs(a[key] - b[key]) < 0.001, key + ' continua ativo');
+}
+
+try {
+  if (!itch) await server.listen();
+  browser = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--mute-audio', '--force_low_power_gpu'] });
+  for (const touch of [true, false]) {
+    const page = await browser.newPage({ isMobile: touch, hasTouch: touch, deviceScaleFactor: touch ? 3 : 1,
+      viewport: touch ? portrait : { width: 1024, height: 768 } });
+    await play(page, touch);
+    await page.close();
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}
