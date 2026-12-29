@@ -111,9 +111,9 @@ Node instalado na máquina do jogador.
 
 ## Controles
 
-No celular, abra o jogo no navegador e vire o aparelho para **paisagem**. Toque na metade esquerda e deslize o analógico para andar. Arraste o dedo na metade direita para olhar. Use os dois dedos ao mesmo tempo para andar enquanto vira a câmera. Girar para retrato pausa a partida e exibe um aviso. Para retomar, volte à horizontal e toque em **Toque para jogar**.
+No celular, jogue em **paisagem**. Deslize o analógico à esquerda para andar. Leve-o até a borda para correr e veja o aro acender. Recue para voltar a andar. Arraste à direita para olhar e toque na lanterna abaixo do FPS para ligar ou desligar a luz. Girar para retrato pausa a partida. Para retomar, volte à horizontal e toque em **Toque para jogar**.
 
-No controle **Xbox/XInput**, use o analógico esquerdo para andar e o direito para olhar. Empurrar o direito para cima levanta a câmera. Se o navegador ainda não tiver reconhecido o controle, pressione um botão com o jogo em foco. O jogo usa o mapeamento padrão da Gamepad API e mantém teclado e mouse disponíveis.
+No controle **Xbox/XInput**, use o analógico esquerdo para andar e o direito para olhar. Segure **R3** (clique no analógico direito) para correr. Pressione **B** (círculo no PlayStation) para ligar ou desligar a lanterna. Se o navegador ainda não tiver reconhecido o controle, pressione um botão com o jogo em foco. O jogo usa o mapeamento padrão da Gamepad API e mantém teclado e mouse disponíveis.
 
 | Tecla  | Ação             |
 |--------|------------------|

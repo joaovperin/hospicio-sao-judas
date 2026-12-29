@@ -43,6 +43,7 @@
       margin: 18px auto 0; font-size: 12px; line-height: 1.6; color: #d5c6b6;
       letter-spacing: .055em; text-shadow: 0 1px 4px #000, 0 1px 2px #000;
     }
+    #menu, #touchControls { -webkit-tap-highlight-color: transparent; }
     #menu button { touch-action: manipulation; }
     #menu button:focus-visible { outline: 2px solid #fff2df; outline-offset: 2px; }
     #version {
@@ -180,21 +181,35 @@
         display: block; position: fixed; inset: 0; z-index: 6; pointer-events: none;
         user-select: none; color: #ded4c2;
       }
-      #touchPause {
-        pointer-events: auto; touch-action: manipulation; position: absolute;
-        left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top));
+      #touchControls button {
+        pointer-events: auto; touch-action: none; position: absolute;
+        display: grid; place-items: center; padding: 0;
         width: 44px; height: 44px; color: inherit; background: #0d080759;
         border: 1px solid #ded4c24d; border-radius: 50%;
+      }
+      #touchPause {
+        left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top));
       }
       #touchPause::before {
         content: ""; display: block; margin: auto; height: 14px; width: 6px;
         border-inline: 3px solid currentColor;
+      }
+      #touchFlashlight {
+        right: max(12px, env(safe-area-inset-right));
+        top: calc(max(10px, env(safe-area-inset-top)) + 24px);
+      }
+      #touchControls #touchFlashlight[aria-pressed="true"] {
+        color: #ffebad; border-color: currentColor; background: #483119cc;
+        box-shadow: 0 0 12px #ffcf6d55;
       }
       #moveStick {
         --size: clamp(84px, 28vmin, 132px);
         position: absolute; width: var(--size); height: var(--size); box-sizing: border-box;
         left: calc(env(safe-area-inset-left) + 6vw); bottom: calc(env(safe-area-inset-bottom) + 9vh);
         border-radius: 50%; border: 1px solid #ded4c275; background: #0d080733;
+      }
+      #moveStick.sprinting {
+        border-color: #ffd592; box-shadow: 0 0 10px #ffad4f66, inset 0 0 10px #ffad4f55;
       }
       #moveThumb {
         position: absolute; inset: 32%; background: #ded4c254;
@@ -211,14 +226,23 @@
       <h2>ARQUIVOS DO SUBSOLO &mdash; 1974</h2>
       <button type="button" class="play"><span class="desktopHint">CLIQUE</span><span class="touchHint">TOQUE</span> PARA JOGAR</button>
       <div class="hint">
-        <span class="desktopHint">WASD mover · SHIFT correr · F lanterna · ESC pausar<br>Xbox · Esquerdo para andar e direito para olhar</span>
-        <span class="touchHint">Analógico esquerdo para andar<br>Arraste à direita para olhar</span>
+        <span class="desktopHint">WASD mover · SHIFT correr · F lanterna · ESC pausar<br>Xbox · Esquerdo move · Direito olha<br>Segure R3 para correr · B ou ○ para a lanterna</span>
+        <span class="touchHint">Analógico para andar<br>Até a borda para correr<br>Arraste à direita para olhar<br>Toque no ícone da lanterna</span>
       </div>
     </div>
   </div>
   <div id="rotateNotice" role="status">Gire o celular para jogar na horizontal.</div>
   <div id="touchControls">
     <button type="button" id="touchPause" aria-label="Pausar jogo"></button>
+    <button type="button" id="touchFlashlight" aria-label="Lanterna" aria-pressed="false">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <g transform="rotate(40 12 12)">
+          <path d="M7 7h10v3l-2.5 3v8h-5v-8L7 10z M7 10h10 M12 14v1"/>
+          <path d="M12 4V1.5 M8.5 4.5 7 2.5 M15.5 4.5 17 2.5"/>
+        </g>
+      </svg>
+    </button>
     <div id="moveStick" aria-hidden="true"><div id="moveThumb"></div></div>
   </div>
   <div id="hud">WASD MOVER &nbsp;|&nbsp; SHIFT CORRER &nbsp;|&nbsp; <span id="fHint" class="fkey">F LANTERNA</span></div>
