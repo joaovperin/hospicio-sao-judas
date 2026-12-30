@@ -2,6 +2,9 @@
 
 Cena 3D de terror em **Babylon.js + TypeScript + WebGPU** (fallback automático para WebGL2).
 
+- **Página do projeto (GitHub Pages):** https://joaovperin.github.io/hospicio-sao-judas/
+- **Jogue no navegador (itch.io):** https://joaovperin.itch.io/hospicio-sao-judas
+
 Cenário de hospital abandonado / hospício / necrotério. O jogo usa assets
 gerados por IA (ComfyUI: Krea 2 Turbo, Trellis 2, Stable Audio 3) com
 **fallback procedural** completo — se um asset faltar, o jogo continua.
@@ -159,3 +162,14 @@ ACES tone mapping, bloom, vinheta, grão de filme, aberração cromática,
 névoa densa (exp2), fluorescentes piscando com defeito, luz vermelha de
 emergência pulsando, sombras suaves na lanterna, poeira em suspensão,
 gotejamento, head-bob.
+
+---
+
+## ☕ Autor & Apoio
+
+Criado e mantido de forma independente por **[João V Perin](https://github.com/joaovperin)**.
+
+Se o Hospício São Judas ajudou nos seus estudos ou você curtiu o experimento e quiser apoiar o desenvolvimento:
+- **Jogue no itch.io:** https://joaovperin.itch.io/hospicio-sao-judas
+- **Buy Me a Coffee:** https://buymeacoffee.com/joaovperin_dev
+- **Pix (chave aleatória):** `81bed730-e279-4074-bcff-2162ac9391f9`
